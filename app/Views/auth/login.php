@@ -69,9 +69,6 @@
       Não tem conta? <a href="<?= base_url('cadastro') ?>" style="color:var(--imbel-emerald);font-weight:600">Criar conta</a>
       · <a href="<?= base_url('/') ?>" style="color:var(--ink-500);font-weight:600">Início</a>
     </p>
-    <p class="hint" style="margin-top:8px;text-align:center;font-size:12px">
-      Demo: <code>cliente@demo.com</code> / <code>prestador@demo.com</code> / <code>admin@demo.com</code> — senha <code>demo123</code>
-    </p>
   </div>
 
   <div class="login-aside">

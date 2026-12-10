@@ -101,24 +101,18 @@ class AgendamentoController extends BaseController
             return redirect()->back()->withInput()->with('error', 'Informe data e horário.');
         }
 
+        $perfilModel = model(PerfilPrestadorModel::class);
+        $perfil      = $perfilModel->findByUsuario($prestadorId);
+        if ($perfil === null || ! in_array($tipo, $perfilModel->tiposComoArray($perfil['tipos_servico'] ?? ''), true)) {
+            return redirect()->back()->withInput()->with('error', 'Este prestador não atende o serviço escolhido.');
+        }
+
+        // O valor é sempre o preço definido pelo prestador para o serviço
         $svc   = new AgendamentoService();
         $valor = $svc->valorSugerido($prestadorId, $tipo);
 
-        // Valor personalizado (ex.: teste com R$ 5,00)
-        $valorCustom = trim((string) $this->request->getPost('valor_total'));
-        if ($valorCustom !== '') {
-            $raw = preg_replace('/[^\d,.\-]/', '', $valorCustom) ?? '';
-            if (str_contains($raw, ',') && str_contains($raw, '.')) {
-                $raw = str_replace('.', '', $raw);
-                $raw = str_replace(',', '.', $raw);
-            } elseif (str_contains($raw, ',')) {
-                $raw = str_replace(',', '.', $raw);
-            }
-            $valor = (float) $raw;
-        }
-
         if ($valor < 1) {
-            return redirect()->back()->withInput()->with('error', 'Informe um valor válido (mínimo R$ 1,00). Prestador sem preço ou valor inválido.');
+            return redirect()->back()->withInput()->with('error', 'Este prestador ainda não definiu preço para o serviço escolhido.');
         }
 
         try {

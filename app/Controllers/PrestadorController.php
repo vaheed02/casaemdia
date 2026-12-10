@@ -112,7 +112,7 @@ class PrestadorController extends BaseController
 
             return redirect()->back()->withInput()->with(
                 'error',
-                'Não foi possível salvar o perfil. Se o banco for antigo, rode upgrade-db.php. Detalhe: ' . $e->getMessage()
+                'Não foi possível salvar o perfil agora. Tente novamente em alguns minutos.'
             );
         }
     }

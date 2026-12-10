@@ -49,7 +49,7 @@ class PagamentoApiController extends BaseApiController
         }
 
         // Mock: confirma sob demanda se pedir
-        if (($pag['gateway'] ?? '') === 'mock' && $this->request->getGet('confirm') === '1') {
+        if (($pag['gateway'] ?? '') === 'mock' && $this->request->getGet('confirm') === '1' && ENVIRONMENT !== 'production') {
             $gw = PaymentGatewayFactory::make('mock');
             if ($gw instanceof MockGateway) {
                 $pag = $gw->confirmarPagamentoMock($agendamentoId);

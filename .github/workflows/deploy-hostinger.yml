@@ -213,6 +213,15 @@ jobs:
           cd "$DIR"
           php spark migrate --all
           php spark migrate:status | tail -n 15
+
+          # Relatório (somente leitura): contas por perfil e contas de demonstração
+          echo "Usuários por perfil:"; q "SELECT role, COUNT(*) FROM usuarios GROUP BY role"
+          DEMO=$(q "SELECT COUNT(*) FROM usuarios WHERE email LIKE '%@demo.com'")
+          if [ "$DEMO" != "0" ]; then
+            echo "::warning::Há $DEMO conta(s) de demonstração (@demo.com) no banco de produção"
+          else
+            echo "Nenhuma conta de demonstração no banco."
+          fi
           REMOTO
 
       - name: Testar o site
