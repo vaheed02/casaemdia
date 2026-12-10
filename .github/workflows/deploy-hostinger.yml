@@ -179,6 +179,42 @@ jobs:
           fi
           REMOTO
 
+      - name: Atualizar banco (migrations)
+        env:
+          HOST: ${{ secrets.HOSTINGER_SSH_HOST }}
+          PORT: ${{ secrets.HOSTINGER_SSH_PORT }}
+          USER_SSH: ${{ secrets.HOSTINGER_SSH_USER }}
+          DIR: ${{ secrets.HOSTINGER_PATH }}
+        run: |
+          set -euo pipefail
+          SSH="ssh -i $HOME/.ssh/deploy_key -p $PORT -o BatchMode=yes -o StrictHostKeyChecking=yes $USER_SSH@$HOST"
+          $SSH "DIR='$DIR' bash -s" <<'REMOTO'
+          set -euo pipefail
+          val() { grep -E "^database\.default\.$1[[:space:]]*=" "$DIR/.env" | head -1 | cut -d= -f2- | sed -E "s/^[[:space:]]*//; s/[[:space:]]*$//; s/^'(.*)'$/\1/; s/^\"(.*)\"$/\1/"; }
+          CNF=$(mktemp) && chmod 600 "$CNF"
+          trap 'rm -f "$CNF"' EXIT
+          printf '[client]\nhost=%s\nuser=%s\npassword=%s\n' "$(val hostname)" "$(val username)" "$(val password)" > "$CNF"
+          DB=$(val database)
+          q() { mysql --defaults-extra-file="$CNF" -N -e "$1" "$DB"; }
+
+          # Banco importado de SQL sem histórico de migrations: marca as de criação de tabela
+          # (tabelas já existem). As demais são idempotentes e rodam normalmente.
+          q "CREATE TABLE IF NOT EXISTS migrations (id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, version VARCHAR(255) NOT NULL, class VARCHAR(255) NOT NULL, \`group\` VARCHAR(255) NOT NULL, namespace VARCHAR(255) NOT NULL, time INT NOT NULL, batch INT UNSIGNED NOT NULL)"
+          for par in 2026-07-31-100000:CreateUsuarios:usuarios 2026-07-31-100100:CreatePerfisPrestador:perfis_prestador \
+                     2026-07-31-100200:CreateEnderecos:enderecos 2026-07-31-100300:CreateAgendamentos:agendamentos \
+                     2026-07-31-100400:CreatePagamentos:pagamentos 2026-07-31-100500:CreateAvaliacoes:avaliacoes; do
+            IFS=: read -r ver cls tab <<<"$par"
+            if [ -n "$(q "SHOW TABLES LIKE '$tab'")" ] && [ "$(q "SELECT COUNT(*) FROM migrations WHERE version='$ver'")" = "0" ]; then
+              q "INSERT INTO migrations (version,class,\`group\`,namespace,time,batch) VALUES ('$ver','App\\\\Database\\\\Migrations\\\\$cls','default','App',UNIX_TIMESTAMP(),1)"
+              echo "Marcada como já aplicada: $cls"
+            fi
+          done
+
+          cd "$DIR"
+          php spark migrate --all
+          php spark migrate:status | tail -n 15
+          REMOTO
+
       - name: Testar o site
         run: |
           for u in "" login api/v1/health css/style.css .env app/Config/App.php vendor/autoload.php; do

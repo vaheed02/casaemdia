@@ -30,7 +30,10 @@
         $labels = array_map(static fn ($t) => $tiposServico[$t]['label'] ?? $t, $tipos);
       ?>
       <div class="person-card">
-        <h3><?= esc($p['nome']) ?></h3>
+        <div class="person-head">
+          <?= \App\Libraries\FotoPrestador::avatar($p['foto'] ?? null, (string) $p['nome'], 'foto-avatar foto-avatar-md') ?>
+          <h3><?= esc($p['nome']) ?></h3>
+        </div>
         <div class="meta">
           <?= esc(implode(' · ', $labels)) ?>
           <?php if (! empty($p['cidade'])): ?> · <?= esc($p['bairro'] ? $p['bairro'] . ', ' : '') ?><?= esc($p['cidade']) ?><?php endif; ?>

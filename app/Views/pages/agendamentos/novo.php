@@ -41,11 +41,18 @@ $duracaoDefault = isset($tiposCfg[$tipo]['duracao_padrao']) ? $tiposCfg[$tipo]['
                 <option value="<?= (int) $p['usuario_id'] ?>"
                   data-prices="<?= esc(json_encode($priceMap, JSON_UNESCAPED_UNICODE)) ?>"
                   data-tipos="<?= esc($p['tipos_servico']) ?>"
+                  data-foto="<?= esc(\App\Libraries\FotoPrestador::url($p['foto'] ?? null) ?? '') ?>"
+                  data-nome="<?= esc($p['nome']) ?>"
+                  data-local="<?= esc(trim(($p['bairro'] ? $p['bairro'] . ', ' : '') . ($p['cidade'] ?? ''), ', ')) ?>"
                   <?= (int) $prestadorId === (int) $p['usuario_id'] ? 'selected' : '' ?>>
                   <?= esc($p['nome']) ?> — <?= esc($p['cidade'] ?: 'sem cidade') ?>
                 </option>
               <?php endforeach; ?>
             </select>
+            <div class="prest-escolhido" id="prestEscolhido" hidden>
+              <span id="prestFoto"></span>
+              <div><b id="prestNome"></b><small id="prestLocal"></small></div>
+            </div>
           </div>
 
           <div class="field">
@@ -151,6 +158,31 @@ $duracaoDefault = isset($tiposCfg[$tipo]['duracao_padrao']) ? $tiposCfg[$tipo]['
   function pricesOf(opt){
     try { return JSON.parse(opt.dataset.prices || '{}'); } catch(e){ return {}; }
   }
+
+  const box = document.getElementById('prestEscolhido');
+  function mostrarPrestador(){
+    const opt = prest.options[prest.selectedIndex];
+    if (!opt || !opt.value) { box.hidden = true; return; }
+    const nome = opt.dataset.nome || '';
+    const foto = document.getElementById('prestFoto');
+    foto.innerHTML = '';
+    if (opt.dataset.foto) {
+      const img = document.createElement('img');
+      img.className = 'foto-avatar foto-avatar-md'; img.alt = 'Foto de ' + nome; img.src = opt.dataset.foto;
+      foto.appendChild(img);
+    } else {
+      const s = document.createElement('span');
+      s.className = 'foto-avatar foto-avatar-md foto-avatar-ini';
+      const p = nome.trim().split(/\s+/);
+      s.textContent = ((p[0] || '?')[0] + (p.length > 1 ? p[p.length - 1][0] : '')).toUpperCase();
+      foto.appendChild(s);
+    }
+    document.getElementById('prestNome').textContent = nome;
+    document.getElementById('prestLocal').textContent = opt.dataset.local || '';
+    box.hidden = false;
+  }
+  prest.addEventListener('change', mostrarPrestador);
+  mostrarPrestador();
 
   function recalc(){
     const opt = prest.options[prest.selectedIndex];

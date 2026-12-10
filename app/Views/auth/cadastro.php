@@ -40,7 +40,7 @@
     <div class="alert-error"><?= esc(session()->getFlashdata('error')) ?></div>
   <?php endif; ?>
 
-  <form action="<?= base_url('cadastro') ?>" method="POST">
+  <form action="<?= base_url('cadastro') ?>" method="POST" enctype="multipart/form-data">
     <?= csrf_field() ?>
 
     <div class="field">
@@ -49,6 +49,17 @@
       <div class="role-pick">
         <label><input type="radio" name="role" value="cliente" <?= $roleSel === 'cliente' ? 'checked' : '' ?>><span>Cliente</span><br><small style="color:var(--ink-500)">Agendar serviços</small></label>
         <label><input type="radio" name="role" value="prestador" <?= $roleSel === 'prestador' ? 'checked' : '' ?>><span>Prestador</span><br><small style="color:var(--ink-500)">Serviços diversos</small></label>
+      </div>
+    </div>
+
+    <div class="field" id="fotoField" <?= $roleSel === 'prestador' ? '' : 'hidden' ?>>
+      <label for="fotoInput">Sua foto <span style="color:var(--red)">*</span></label>
+      <div class="foto-upload">
+        <span class="foto-avatar foto-avatar-lg foto-avatar-ini" id="fotoPreview" aria-hidden="true">📷</span>
+        <div>
+          <input class="input" type="file" name="foto" id="fotoInput" accept="image/jpeg,image/png,image/webp" <?= $roleSel === 'prestador' ? 'required' : '' ?>>
+          <p class="hint">Obrigatória para prestadores. Foto de rosto, bem iluminada — os clientes verão ao escolher o serviço. JPG, PNG ou WEBP até 8 MB.</p>
+        </div>
       </div>
     </div>
 
@@ -81,5 +92,28 @@
   </p>
 </div>
 
+<script>
+(function(){
+  var campo = document.getElementById('fotoField');
+  var input = document.getElementById('fotoInput');
+  var prev  = document.getElementById('fotoPreview');
+  document.querySelectorAll('input[name="role"]').forEach(function(r){
+    r.addEventListener('change', function(){
+      var prest = document.querySelector('input[name="role"]:checked').value === 'prestador';
+      campo.hidden = !prest;
+      input.required = prest;
+    });
+  });
+  input.addEventListener('change', function(){
+    var f = input.files && input.files[0];
+    if (!f) return;
+    if (f.size > 8 * 1024 * 1024) { alert('A foto é muito grande. Envie uma imagem de até 8 MB.'); input.value = ''; return; }
+    var img = document.createElement('img');
+    img.className = 'foto-avatar foto-avatar-lg'; img.id = 'fotoPreview'; img.alt = 'Prévia da foto';
+    img.src = URL.createObjectURL(f);
+    prev.replaceWith(img); prev = img;
+  });
+})();
+</script>
 </body>
 </html>

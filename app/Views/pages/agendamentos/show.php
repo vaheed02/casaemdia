@@ -58,7 +58,7 @@ $idx  = array_search($st, $flow, true);
       <div class="panel-head"><h3>Detalhes</h3></div>
       <div class="panel-body">
         <div class="field"><label>Cliente</label><div><?= esc($ag['cliente_nome']) ?> · <?= esc($ag['cliente_telefone'] ?: $ag['cliente_email']) ?></div></div>
-        <div class="field"><label>Prestador</label><div><?= esc($ag['prestador_nome']) ?> · <?= esc($ag['prestador_telefone'] ?: $ag['prestador_email']) ?></div></div>
+        <div class="field"><label>Prestador</label><div class="prest-linha"><?= \App\Libraries\FotoPrestador::avatar($ag['prestador_foto'] ?? null, (string) $ag['prestador_nome'], 'foto-avatar foto-avatar-md') ?><span><?= esc($ag['prestador_nome']) ?> · <?= esc($ag['prestador_telefone'] ?: $ag['prestador_email']) ?></span></div></div>
         <div class="field"><label>Quando</label><div><?= esc(date('d/m/Y', strtotime($ag['data_servico']))) ?> às <?= esc(substr((string) $ag['hora_inicio'], 0, 5)) ?> · <?= esc($ag['duracao_horas']) ?>h</div></div>
         <div class="field"><label>Local</label><div>
           <?php if (! empty($ag['logradouro'])): ?>

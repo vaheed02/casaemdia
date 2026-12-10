@@ -23,9 +23,11 @@ class AgendamentoModel extends Model
         return $this->db->table('agendamentos a')
             ->select('a.*, c.nome AS cliente_nome, c.email AS cliente_email, c.telefone AS cliente_telefone,
                       p.nome AS prestador_nome, p.email AS prestador_email, p.telefone AS prestador_telefone,
+                      pp.foto AS prestador_foto,
                       e.titulo AS endereco_titulo, e.logradouro, e.numero, e.bairro, e.cidade, e.uf, e.cep')
             ->join('usuarios c', 'c.id = a.cliente_id')
             ->join('usuarios p', 'p.id = a.prestador_id')
+            ->join('perfis_prestador pp', 'pp.usuario_id = a.prestador_id', 'left')
             ->join('enderecos e', 'e.id = a.endereco_id', 'left')
             ->where('a.id', $id)
             ->get()

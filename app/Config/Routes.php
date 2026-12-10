@@ -24,6 +24,8 @@ $routes->get('webhooks/mercadopago', 'WebhookController::mercadopago');
 // Retorno do checkout (cliente autenticado ou não — preferir logado)
 $routes->get('pagamentos/retorno', 'PaymentController::retorno');
 
+$routes->get('fotos/prestadores/(:segment)', 'FotoController::prestador/$1');
+
 // =====================================================================
 // API mobile v1 (JSON + JWT) — app único cliente + prestador
 // =====================================================================
