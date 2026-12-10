@@ -69,7 +69,9 @@ class AgendamentoService
             ]);
         } catch (RuntimeException $e) {
             $db->transRollback();
-            throw new RuntimeException('Falha ao criar cobrança: ' . $e->getMessage(), 0, $e);
+            log_message('error', 'Falha ao criar cobrança: {msg}', ['msg' => $e->getMessage()]);
+
+            throw new RuntimeException('Não foi possível gerar o pagamento no momento. Tente novamente em alguns minutos.', 0, $e);
         }
 
         $db->transComplete();

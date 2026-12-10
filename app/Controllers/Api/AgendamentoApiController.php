@@ -6,6 +6,7 @@ use App\Libraries\AgendamentoService;
 use App\Models\AgendamentoModel;
 use App\Models\EnderecoModel;
 use App\Models\PagamentoModel;
+use App\Models\PerfilPrestadorModel;
 use App\Models\UsuarioModel;
 use CodeIgniter\HTTP\ResponseInterface;
 use Config\Servicos;
@@ -81,7 +82,6 @@ class AgendamentoApiController extends BaseApiController
         $hora        = (string) ($json['hora_inicio'] ?? '');
         $duracao     = (float) ($json['duracao_horas'] ?? 0);
         $obs         = trim((string) ($json['observacoes_cliente'] ?? ''));
-        $valorCustom = $json['valor_total'] ?? null;
 
         if (! $cfg->ehTipoValido($tipo)) {
             return $this->jsonError('Tipo de serviço inválido.', 422);
@@ -101,13 +101,17 @@ class AgendamentoApiController extends BaseApiController
             return $this->jsonError('Informe data e horário.', 422);
         }
 
+        $perfilModel = model(PerfilPrestadorModel::class);
+        $perfil      = $perfilModel->findByUsuario($prestadorId);
+        if ($perfil === null || ! in_array($tipo, $perfilModel->tiposComoArray($perfil['tipos_servico'] ?? ''), true)) {
+            return $this->jsonError('Este prestador não atende o serviço escolhido.', 422);
+        }
+
+        // O valor é sempre o preço definido pelo prestador
         $svc   = new AgendamentoService();
         $valor = $svc->valorSugerido($prestadorId, $tipo);
-        if ($valorCustom !== null && $valorCustom !== '') {
-            $valor = (float) str_replace(',', '.', (string) $valorCustom);
-        }
         if ($valor < 1) {
-            return $this->jsonError('Valor inválido (mín. R$ 1,00).', 422);
+            return $this->jsonError('Este prestador ainda não definiu preço para o serviço escolhido.', 422);
         }
 
         try {

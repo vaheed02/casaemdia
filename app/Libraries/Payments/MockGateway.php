@@ -19,8 +19,20 @@ class MockGateway implements PaymentGatewayInterface
         return 'mock';
     }
 
+    /**
+     * Em produção não existe pagamento simulado: sem Mercado Pago configurado, nada é cobrado nem confirmado.
+     */
+    public static function bloquearEmProducao(): void
+    {
+        if (ENVIRONMENT === 'production') {
+            throw new \RuntimeException('Pagamentos indisponíveis no momento. Tente novamente mais tarde.');
+        }
+    }
+
     public function criarCobranca(array $dados): array
     {
+        self::bloquearEmProducao();
+
         $agId = (int) $dados['agendamento_id'];
         $ref  = 'MOCK-' . strtoupper(bin2hex(random_bytes(5)));
 
@@ -64,6 +76,8 @@ class MockGateway implements PaymentGatewayInterface
      */
     public function confirmarPagamentoMock(int $agendamentoId): ?array
     {
+        self::bloquearEmProducao();
+
         $pag = $this->pagamentos->doAgendamento($agendamentoId);
         if ($pag === null) {
             return null;

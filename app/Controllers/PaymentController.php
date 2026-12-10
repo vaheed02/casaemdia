@@ -35,8 +35,10 @@ class PaymentController extends BaseController
             try {
                 $pag = $this->recriarCobranca($ag);
             } catch (RuntimeException $e) {
+                log_message('error', 'Checkout: {msg}', ['msg' => $e->getMessage()]);
+
                 return redirect()->to(base_url('agendamentos/' . $agendamentoId))
-                    ->with('error', $e->getMessage());
+                    ->with('error', 'Não foi possível gerar o pagamento no momento. Tente novamente em alguns minutos.');
             }
         }
 
@@ -45,14 +47,20 @@ class PaymentController extends BaseController
                 ->with('success', 'Pagamento já confirmado. O prestador já pode aceitar o serviço.');
         }
 
-        // Mock: tela local de confirmação (simula o checkout)
-        if (($pag['gateway'] ?? '') === 'mock') {
+        // Mock: tela local de confirmação (somente fora de produção)
+        if (($pag['gateway'] ?? '') === 'mock' && ENVIRONMENT !== 'production') {
             return $this->renderPage('pages/pagamentos/mock_checkout', [
                 'title'      => 'Pagar agendamento #' . $agendamentoId,
                 'activePage' => 'meus-agendamentos',
                 'ag'         => $ag,
                 'pagamento'  => $pag,
             ]);
+        }
+
+        // Pagamento simulado nunca é aceito em produção
+        if (($pag['gateway'] ?? '') === 'mock') {
+            return redirect()->to(base_url('agendamentos/' . $agendamentoId))
+                ->with('error', 'Link de pagamento indisponível no momento. Tente novamente em alguns minutos.');
         }
 
         // Mercado Pago: se não tem URL, regenera preference
@@ -62,8 +70,10 @@ class PaymentController extends BaseController
                     $pag = $this->recriarCobranca($ag);
                 }
             } catch (RuntimeException $e) {
+                log_message('error', 'Checkout: {msg}', ['msg' => $e->getMessage()]);
+
                 return redirect()->to(base_url('agendamentos/' . $agendamentoId))
-                    ->with('error', 'Não foi possível gerar o checkout: ' . $e->getMessage());
+                    ->with('error', 'Não foi possível gerar o pagamento no momento. Tente novamente em alguns minutos.');
             }
         }
 
@@ -72,7 +82,7 @@ class PaymentController extends BaseController
         }
 
         return redirect()->to(base_url('agendamentos/' . $agendamentoId))
-            ->with('error', 'Link de pagamento indisponível. Verifique mercadopago.driver e o accessToken no .env.');
+            ->with('error', 'Link de pagamento indisponível no momento. Tente novamente em alguns minutos.');
     }
 
     /**
@@ -80,6 +90,10 @@ class PaymentController extends BaseController
      */
     public function confirmarMock(int $agendamentoId): mixed
     {
+        if (ENVIRONMENT === 'production') {
+            throw \CodeIgniter\Exceptions\PageNotFoundException::forPageNotFound();
+        }
+
         $ag = model(AgendamentoModel::class)->find($agendamentoId);
         if ($ag === null) {
             return redirect()->to(base_url('agendamentos'))->with('error', 'Agendamento não encontrado.');
