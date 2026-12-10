@@ -96,7 +96,7 @@ $duracaoDefault = isset($tiposCfg[$tipo]['duracao_padrao']) ? $tiposCfg[$tipo]['
 
         <div class="field">
           <label>Valor a pagar (R$) — opcional</label>
-          <input class="input" type="number" name="valor_total" id="valorTotalInput" min="1" step="0.01"
+          <input class="input" type="number" name="valor_total" id="valorTotalInput" inputmode="decimal" min="1" step="0.01"
                  placeholder="Deixe vazio para usar o preço do prestador"
                  value="<?= esc(old('valor_total') ?? '') ?>">
           <p class="hint">Para teste use <strong>5.00</strong>. Comissão da plataforma: <?= (float) $comissaoPct ?>%.</p>

@@ -4,7 +4,7 @@ Options -Indexes +FollowSymLinks
 
 <IfModule mod_rewrite.c>
 	RewriteEngine On
-	RewriteBase /servicos_app/
+	RewriteBase /casaemdia-main/
 
 	RewriteRule ^public/ - [L]
 	RewriteRule ^(.*)$ public/$1 [L]
