@@ -2,6 +2,7 @@
 
 namespace App\Controllers;
 
+use App\Libraries\FotoPrestador;
 use App\Models\PerfilPrestadorModel;
 use App\Models\UsuarioModel;
 
@@ -54,6 +55,11 @@ class AuthController extends BaseController
             }
 
             $role = $this->request->getPost('role');
+            $foto = $role === 'prestador' ? $this->request->getFile('foto') : null;
+            if ($role === 'prestador' && ($erroFoto = FotoPrestador::validar($foto)) !== null) {
+                return redirect()->back()->withInput()->with('error', $erroFoto);
+            }
+
             $id   = model(UsuarioModel::class)->insert([
                 'nome'     => trim((string) $this->request->getPost('nome')),
                 'email'    => strtolower(trim((string) $this->request->getPost('email'))),
@@ -64,8 +70,17 @@ class AuthController extends BaseController
             ]);
 
             if ($role === 'prestador') {
+                try {
+                    $nomeFoto = FotoPrestador::salvar($foto, (int) $id);
+                } catch (\Throwable $e) {
+                    model(UsuarioModel::class)->delete($id, true);
+
+                    throw $e;
+                }
+
                 model(PerfilPrestadorModel::class)->insert([
                     'usuario_id'       => $id,
+                    'foto'             => $nomeFoto,
                     'tipos_servico'    => 'diarista',
                     'bio'              => '',
                     'valor_diaria'     => 150,

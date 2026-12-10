@@ -1,18 +1,38 @@
 <?= $this->extend('layouts/main') ?>
 
 <?= $this->section('content') ?>
+<?php
+  $temFoto = ! empty($perfil['foto']);
+?>
 <section class="view active">
   <div class="page-title-row">
     <div class="t">
       <h2>Meu perfil de prestador</h2>
-      <p>Tipos de serviço, valores e área de atendimento</p>
+      <p>Foto, tipos de serviço, valores e área de atendimento</p>
     </div>
   </div>
 
+  <?php if (! $temFoto): ?>
+    <div class="alert-foto">
+      <b>Falta sua foto.</b> Ela é obrigatória e aparece para os clientes quando escolhem o prestador. Envie abaixo e salve o perfil.
+    </div>
+  <?php endif; ?>
+
   <div class="panel">
     <div class="panel-body">
-      <form method="post" action="<?= base_url('prestador/perfil') ?>">
+      <form method="post" action="<?= base_url('prestador/perfil') ?>" enctype="multipart/form-data">
         <?= csrf_field() ?>
+
+        <div class="field">
+          <label for="fotoInput">Sua foto <span style="color:var(--red)">*</span></label>
+          <div class="foto-upload">
+            <span id="fotoPreviewWrap"><?= \App\Libraries\FotoPrestador::avatar($perfil['foto'] ?? null, (string) session('nome'), 'foto-avatar foto-avatar-lg') ?></span>
+            <div>
+              <input class="input" type="file" name="foto" id="fotoInput" accept="image/jpeg,image/png,image/webp" <?= $temFoto ? '' : 'required' ?>>
+              <p class="hint"><?= $temFoto ? 'Para trocar, escolha outra imagem e salve.' : 'Obrigatória.' ?> Foto de rosto, bem iluminada. JPG, PNG ou WEBP até 8 MB.</p>
+            </div>
+          </div>
+        </div>
 
         <div class="field">
           <label>Tipos de serviço</label>
@@ -71,4 +91,23 @@
     </div>
   </div>
 </section>
+<?= $this->endSection() ?>
+
+<?= $this->section('scripts') ?>
+<script>
+(function(){
+  var input = document.getElementById('fotoInput');
+  var wrap  = document.getElementById('fotoPreviewWrap');
+  input.addEventListener('change', function(){
+    var f = input.files && input.files[0];
+    if (!f) return;
+    if (f.size > 8 * 1024 * 1024) { alert('A foto é muito grande. Envie uma imagem de até 8 MB.'); input.value = ''; return; }
+    wrap.innerHTML = '';
+    var img = document.createElement('img');
+    img.className = 'foto-avatar foto-avatar-lg'; img.alt = 'Prévia da foto';
+    img.src = URL.createObjectURL(f);
+    wrap.appendChild(img);
+  });
+})();
+</script>
 <?= $this->endSection() ?>

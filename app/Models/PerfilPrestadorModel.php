@@ -11,7 +11,7 @@ class PerfilPrestadorModel extends Model
     protected $returnType    = 'array';
     protected $useTimestamps = true;
     protected $allowedFields = [
-        'usuario_id', 'tipos_servico', 'bio',
+        'usuario_id', 'foto', 'tipos_servico', 'bio',
         'valor_diaria', 'valor_passeio', 'valor_telhado', 'valor_piscina',
         'valor_jardim', 'valor_hidraulico',
         'cidade', 'bairro', 'mp_email',

@@ -3,6 +3,7 @@
 namespace App\Controllers;
 
 use App\Libraries\AgendamentoService;
+use App\Libraries\FotoPrestador;
 use App\Models\AgendamentoModel;
 use App\Models\PagamentoModel;
 use App\Models\PerfilPrestadorModel;
@@ -65,6 +66,18 @@ class PrestadorController extends BaseController
                 return redirect()->back()->with('error', 'Selecione ao menos um tipo de serviço válido.');
             }
 
+            $model  = model(PerfilPrestadorModel::class);
+            $perfil = $model->findByUsuario($this->usuarioId());
+
+            // Foto: obrigatória. Só é exigido novo arquivo se ainda não houver foto salva.
+            $foto       = $this->request->getFile('foto');
+            $enviouFoto = $foto !== null && $foto->getError() !== UPLOAD_ERR_NO_FILE;
+            if ($enviouFoto || empty($perfil['foto'])) {
+                if (($erroFoto = FotoPrestador::validar($foto)) !== null) {
+                    return redirect()->back()->withInput()->with('error', $erroFoto);
+                }
+            }
+
             $money = static fn ($v) => (float) str_replace(',', '.', (string) $v);
 
             $data = [
@@ -82,8 +95,9 @@ class PrestadorController extends BaseController
                 'disponivel'       => $this->request->getPost('disponivel') ? 1 : 0,
             ];
 
-            $model  = model(PerfilPrestadorModel::class);
-            $perfil = $model->findByUsuario($this->usuarioId());
+            if ($enviouFoto) {
+                $data['foto'] = FotoPrestador::salvar($foto, $this->usuarioId(), $perfil['foto'] ?? null);
+            }
 
             if ($perfil) {
                 $model->update($perfil['id'], $data);

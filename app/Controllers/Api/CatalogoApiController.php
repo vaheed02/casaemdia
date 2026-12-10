@@ -28,6 +28,11 @@ class CatalogoApiController extends BaseApiController
             $cidade !== '' ? $cidade : null
         );
 
+        foreach ($lista as &$p) {
+            $p['foto_url'] = \App\Libraries\FotoPrestador::url($p['foto'] ?? null);
+        }
+        unset($p);
+
         return $this->jsonOk($lista);
     }
 }
