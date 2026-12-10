@@ -829,3 +829,62 @@ tr.search-row th{background:var(--surface);padding:7px 18px;border-bottom:1px so
   .theme-panel{align-items:flex-start}
   .theme-switch{width:100%;justify-content:space-between}
 }
+/* ===================== MOBILE — TABELAS EM CARTÕES ===================== */
+/* O layout (main.php) marca as tabelas com .tbl-cards e copia o cabeçalho para data-label. */
+@media (max-width:860px){
+  .panel .tbl-wrap:has(> table.tbl-cards){overflow:visible}
+  table.tbl-cards{display:block;font-size:14px}
+  table.tbl-cards thead{display:none}
+  table.tbl-cards tbody{display:flex;flex-direction:column;gap:10px;padding:12px}
+  table.tbl-cards tbody tr{
+    display:block;background:var(--surface);border:1px solid var(--border);
+    border-radius:12px;padding:6px 14px;box-shadow:var(--shadow-sm)
+  }
+  table.tbl-cards tbody td{
+    display:block;padding:10px 0;border-bottom:1px dashed var(--border);text-align:right;
+    min-height:40px;overflow-wrap:anywhere;overflow:hidden
+  }
+  table.tbl-cards tbody td::before{
+    content:attr(data-label);float:left;max-width:45%;margin-right:12px;text-align:left;
+    font-size:11px;font-weight:600;letter-spacing:.6px;text-transform:uppercase;
+    line-height:20px;color:var(--imbel-text-muted)
+  }
+  table.tbl-cards tbody td .tag{white-space:nowrap}
+  table.tbl-cards tbody td:not([data-label])::before{content:none}
+  table.tbl-cards tbody td:last-child{border-bottom:0}
+  table.tbl-cards tbody td.td-full{display:block;text-align:center;border:0}
+  table.tbl-cards tbody td.td-actions,
+  table.tbl-cards tbody td.btn-row{display:flex;flex-wrap:wrap;justify-content:stretch;padding:12px 0 8px}
+  table.tbl-cards tbody td.td-actions > *,
+  table.tbl-cards tbody td.td-actions form,
+  table.tbl-cards tbody td.td-actions .btn{flex:1 1 auto}
+  table.tbl-cards tbody td.td-actions .btn,
+  table.tbl-cards tbody td.td-actions button{width:100%;justify-content:center;min-height:44px}
+  table.tbl-cards tbody td .input,table.tbl-cards tbody td .select{max-width:60%}
+  table.tbl-cards tfoot{display:block}
+  table.tbl-cards tfoot tr{display:flex;flex-wrap:wrap;justify-content:space-between;padding:10px 14px}
+  table.tbl-cards tfoot td{border:0;padding:4px 0}
+  [data-theme="dark"] table.tbl-cards tbody tr{background:var(--surface-2)}
+
+  /* Indicadores: 2 por linha também em telas pequenas */
+  .stats{grid-template-columns:1fr 1fr!important;gap:10px}
+  .stat{padding:14px 14px 12px}
+  .stat .num{font-size:24px}
+
+  /* Botões e campos confortáveis ao toque */
+  .btn{min-height:44px}
+  .content .panel{border-radius:14px}
+  .content form .btn-row .btn,.content form > .btn{width:100%;justify-content:center}
+  img,video,iframe{max-width:100%;height:auto}
+}
+
+/* Filtros empilhados (<=860px): o flex-basis pensado para largura não pode virar altura */
+@media (max-width:860px){
+  .toolbar > *,.app-filters > *{flex:0 0 auto!important}
+}
+
+/* Tablet em pé: dois cartões por linha */
+@media (min-width:600px) and (max-width:860px){
+  table.tbl-cards tbody{display:grid;grid-template-columns:1fr 1fr;align-items:start}
+  table.tbl-cards tbody tr:has(> td.td-full){grid-column:1 / -1}
+}

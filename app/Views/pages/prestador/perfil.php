@@ -42,7 +42,7 @@
             <?php $campo = $info['campo_valor']; ?>
             <div class="field">
               <label><?= esc($info['icone'] . ' ' . $info['label']) ?> <small style="text-transform:none;letter-spacing:0;color:var(--ink-500)">(<?= esc($info['unidade']) ?>)</small></label>
-              <input class="input" type="number" step="0.01" min="0" name="<?= esc($campo) ?>"
+              <input class="input" type="number" inputmode="decimal" step="0.01" min="0" name="<?= esc($campo) ?>"
                 value="<?= esc($perfil[$campo] ?? '0') ?>">
             </div>
           <?php endforeach; ?>

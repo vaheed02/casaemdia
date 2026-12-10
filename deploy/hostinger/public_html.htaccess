@@ -1,8 +1,8 @@
 # CodeIgniter 4 — raiz do public_html (estrutura plana Hostinger)
-Options -Indexes +FollowSymLinks
+Options -Indexes
+DirectoryIndex index.php
 
 <IfModule mod_rewrite.c>
-	Options +FollowSymlinks
 	RewriteEngine On
 	RewriteBase /
 

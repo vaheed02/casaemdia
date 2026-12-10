@@ -9,7 +9,7 @@
     <title><?= esc($appNome) ?> — Serviços sob demanda para casa e exterior</title>
     <meta name="description" content="Casa em Dia: contrate diarista, passeador, telhado, piscinas, jardins e hidráulica com segurança. Agende, acompanhe e pague com transparência.">
     <link rel="icon" type="image/png" href="<?= esc($appIcon ?? base_url('assets/favicon-casa-em-dia.png')) ?>">
-    <link rel="stylesheet" href="<?= base_url('css/landing.css') ?>">
+    <link rel="stylesheet" href="<?= base_url('css/landing.css') ?>?v=<?= @filemtime(FCPATH . 'css/landing.css') ?>">
 </head>
 <body class="lp">
 

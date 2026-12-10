@@ -18,7 +18,7 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <title><?= esc($appSigla) ?> · <?= esc($title ?? 'Painel') ?> — <?= esc($appNome) ?></title>
     <link rel="icon" type="image/png" href="<?= esc($appIcon ?? base_url('assets/favicon-casa-em-dia.png')) ?>">
-    <link rel="stylesheet" href="<?= base_url('css/style.css') ?>">
+    <link rel="stylesheet" href="<?= base_url('css/style.css') ?>?v=<?= @filemtime(FCPATH . 'css/style.css') ?>">
     <style>
       .alert{padding:12px 14px;border-radius:10px;font-size:13px;margin-bottom:16px;border:1px solid transparent}
       .alert-error{background:var(--red-bg);color:var(--red);border-color:#f5c2c7}
@@ -250,6 +250,30 @@
   // Fecha menu drawer ao navegar (mobile)
   document.querySelectorAll('.sidebar .nav-item').forEach(a => {
     a.addEventListener('click', () => body.classList.remove('nav-open'));
+  });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') body.classList.remove('nav-open'); });
+
+  // Tabelas viram cartões no celular: copia o cabeçalho de cada coluna para data-label.
+  // Para manter uma tabela como grade rolável, use <table class="no-cards">.
+  document.querySelectorAll('.content table:not(.no-cards)').forEach(table => {
+    const ths = table.querySelectorAll('thead th');
+    if (!ths.length) return;
+    const labels = [];
+    ths.forEach(th => {
+      const span = parseInt(th.getAttribute('colspan') || '1', 10);
+      for (let i = 0; i < span; i++) labels.push(th.textContent.trim());
+    });
+    table.classList.add('tbl-cards');
+    table.querySelectorAll('tbody tr').forEach(tr => {
+      let col = 0;
+      [...tr.children].forEach(td => {
+        const span = parseInt(td.getAttribute('colspan') || '1', 10);
+        if (span > 1) td.classList.add('td-full');
+        else if (labels[col]) td.setAttribute('data-label', labels[col]);
+        else td.classList.add('td-actions');
+        col += span;
+      });
+    });
   });
 })();
 </script>

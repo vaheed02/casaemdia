@@ -1,152 +1,204 @@
-# Deploy Hostinger via SFTP (porta 65002) — padrão hPanel
-# Secrets: HOSTINGER_FTP_SERVER, HOSTINGER_FTP_USERNAME, HOSTINGER_FTP_PASSWORD, HOSTINGER_FTP_SERVER_DIR
-# NÃO sobrescreve .env
+# Deploy Hostinger via SSH (chave, porta 65002) — estrutura plana em public_html
+#
+# Secrets necessários (Settings → Secrets and variables → Actions):
+#   HOSTINGER_SSH_KEY   chave privada ed25519 cadastrada em hPanel → Acesso SSH
+#   HOSTINGER_SSH_HOST  IP do SSH (ex.: 88.223.85.39)
+#   HOSTINGER_SSH_PORT  porta (65002)
+#   HOSTINGER_SSH_USER  usuário (ex.: u240559973)
+#   HOSTINGER_PATH      pasta do site, relativa ao home (ex.: domains/casaemdia.site/public_html)
+#   ENV_PRODUCTION      conteúdo completo do .env de produção
+#
+# O que faz: monta o pacote (com vendor sem dev), faz backup do public_html no servidor,
+# substitui o código preservando writable/ e .well-known/, grava o .env e ajusta permissões.
+# Banco: só importa a estrutura quando rodado manualmente com "import_db" marcado e o banco vazio.
 
 name: Deploy Hostinger
 
 on:
   workflow_dispatch:
+    inputs:
+      import_db:
+        description: "Importar estrutura do banco (somente se o banco estiver vazio)"
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
-      - 'app/**'
-      - 'public/**'
-      - 'deploy/hostinger/**'
-      - 'composer.json'
-      - 'composer.lock'
-      - '.github/workflows/deploy-hostinger.yml'
+      - "app/**"
+      - "public/**"
+      - "deploy/hostinger/**"
+      - "composer.json"
+      - "composer.lock"
+      - ".github/workflows/deploy-hostinger.yml"
+
+concurrency:
+  group: deploy-hostinger
+  cancel-in-progress: false
+
+env:
+  # Impressão digital ED25519 do servidor (hPanel → Acesso SSH). Impede conectar em servidor falso.
+  HOST_FINGERPRINT: "SHA256:jhX+M+t3w1zcjUU7xHj5vPCpl/w+zuUmyeSCBzb/Z/Y"
+  SITE_URL: "https://casaemdia.site"
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+
     steps:
+      - name: Conferir secrets
+        env:
+          K: ${{ secrets.HOSTINGER_SSH_KEY }}
+          H: ${{ secrets.HOSTINGER_SSH_HOST }}
+          P: ${{ secrets.HOSTINGER_SSH_PORT }}
+          U: ${{ secrets.HOSTINGER_SSH_USER }}
+          D: ${{ secrets.HOSTINGER_PATH }}
+          E: ${{ secrets.ENV_PRODUCTION }}
+        run: |
+          falta=0
+          for v in K H P U D E; do
+            if [ -z "${!v}" ]; then echo "::error::Secret ausente ($v)"; falta=1; fi
+          done
+          if grep -q "PREENCHER" <<<"$E"; then
+            echo "::error::ENV_PRODUCTION ainda tem campos PREENCHER"; falta=1
+          fi
+          exit $falta
+
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Montar pasta de deploy (estrutura plana)
+      - name: PHP 8.2 + Composer
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.2"
+          tools: composer:v2
+          coverage: none
+
+      - name: Montar pacote (estrutura plana)
         run: |
-          set -e
-          mkdir -p release
-          cp -a app release/app
-          rsync -a --exclude 'index.php' --exclude '.htaccess' public/ release/
-          cp deploy/hostinger/index.php release/index.php
-          cp deploy/hostinger/public_html.htaccess release/.htaccess
-          cp deploy/hostinger/upgrade-db.php release/upgrade-db.php
-          cp deploy/hostinger/upgrade.sql release/upgrade.sql
-          cp deploy/hostinger/check-setup.php release/check-setup.php 2>/dev/null || true
-          cp composer.json composer.lock spark preload.php release/ 2>/dev/null || true
-          mkdir -p release/writable/{cache,logs,session,uploads,debugbar}
+          set -euo pipefail
+          R=release
+          mkdir -p "$R"
+          cp -a app "$R/app"
+          rsync -a --exclude index.php --exclude .htaccess public/ "$R/"
+          cp deploy/hostinger/index.php "$R/index.php"
+          cp deploy/hostinger/public_html.htaccess "$R/.htaccess"
+          cp composer.json composer.lock spark preload.php "$R/"
+          mkdir -p "$R/writable"/{cache,logs,session,uploads,debugbar}
+          cp writable/.htaccess writable/index.html "$R/writable/" 2>/dev/null || true
           for d in cache logs session uploads debugbar; do
-            printf '%s\n' '<!DOCTYPE html><title>403</title>' > "release/writable/$d/index.html"
+            printf '%s\n' '<!DOCTYPE html><title>403 Forbidden</title>' > "$R/writable/$d/index.html"
           done
-          printf '%s\n' '<!DOCTYPE html><title>403</title>' > release/writable/index.html
-          echo "Arquivos no release: $(find release -type f | wc -l)"
+          (cd "$R" && composer install --no-dev --optimize-autoloader --no-interaction --no-progress)
+          tar -C "$R" -czf release.tar.gz .
+          echo "Arquivos: $(find "$R" -type f | wc -l) | Tamanho: $(du -sh release.tar.gz | cut -f1)"
 
-      - name: Instalar cliente SFTP
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq lftp openssh-client sshpass
-
-      - name: Deploy SFTP (Hostinger porta 65002)
+      - name: Configurar SSH e verificar servidor
         env:
-          FTP_SERVER: ${{ secrets.HOSTINGER_FTP_SERVER }}
-          FTP_USER: ${{ secrets.HOSTINGER_FTP_USERNAME }}
-          FTP_PASS: ${{ secrets.HOSTINGER_FTP_PASSWORD }}
-          FTP_DIR: ${{ secrets.HOSTINGER_FTP_SERVER_DIR }}
+          KEY: ${{ secrets.HOSTINGER_SSH_KEY }}
+          HOST: ${{ secrets.HOSTINGER_SSH_HOST }}
+          PORT: ${{ secrets.HOSTINGER_SSH_PORT }}
         run: |
-          set -e
-          SERVER="${FTP_SERVER}"
-          USER="${FTP_USER}"
-          PASS="${FTP_PASS}"
-          DIR="${FTP_DIR:-/public_html/}"
-          # normaliza dir
-          DIR="/${DIR#/}"
-          DIR="${DIR%/}/"
+          set -euo pipefail
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -T 15 -p "$PORT" -t ed25519 "$HOST" > ~/.ssh/known_hosts 2>/dev/null
+          fp=$(ssh-keygen -lf ~/.ssh/known_hosts | awk '{print $2}')
+          echo "Impressão digital recebida: $fp"
+          if [ "$fp" != "$HOST_FINGERPRINT" ]; then
+            echo "::error::Impressão digital do servidor não confere com a do hPanel"; exit 1
+          fi
 
-          echo "Servidor: $SERVER"
-          echo "Dir remoto: $DIR"
-          echo "Usuario: $USER"
+      - name: Enviar e instalar no servidor
+        env:
+          HOST: ${{ secrets.HOSTINGER_SSH_HOST }}
+          PORT: ${{ secrets.HOSTINGER_SSH_PORT }}
+          USER_SSH: ${{ secrets.HOSTINGER_SSH_USER }}
+          DIR: ${{ secrets.HOSTINGER_PATH }}
+          ENV_PRODUCTION: ${{ secrets.ENV_PRODUCTION }}
+        run: |
+          set -euo pipefail
+          SSH="ssh -i $HOME/.ssh/deploy_key -p $PORT -o BatchMode=yes -o ConnectTimeout=20 -o StrictHostKeyChecking=yes $USER_SSH@$HOST"
+          SCP="scp -i $HOME/.ssh/deploy_key -P $PORT -o BatchMode=yes -o ConnectTimeout=20 -o StrictHostKeyChecking=yes"
 
-          # Testa portas comuns Hostinger
-          for PORT in 65002 22 21; do
-            echo "Probe TCP $SERVER:$PORT"
-            timeout 8 bash -c "echo >/dev/tcp/$SERVER/$PORT" 2>/dev/null && echo "OPEN $PORT" || echo "CLOSED $PORT"
+          $SCP release.tar.gz "$USER_SSH@$HOST:release-casaemdia.tar.gz"
+          printf '%s\n' "$ENV_PRODUCTION" | $SSH "umask 077 && cat > ~/.env-casaemdia-novo"
+
+          $SSH "DIR='$DIR' bash -s" <<'REMOTO'
+          set -euo pipefail
+          cd ~
+          if [ ! -d "$DIR" ]; then
+            echo "::error::Pasta $DIR não existe. Conteúdo de ~/domains:"; ls -la ~/domains 2>/dev/null || ls -la ~
+            exit 1
+          fi
+          mkdir -p ~/backups
+          STAMP=$(date +%Y%m%d-%H%M%S)
+          tar -C "$DIR" -czf ~/backups/public_html-$STAMP.tar.gz . 2>/dev/null || true
+          echo "Backup: ~/backups/public_html-$STAMP.tar.gz"
+          ls -1t ~/backups/public_html-*.tar.gz | tail -n +6 | xargs -r rm -f
+
+          # remove o código antigo, preservando writable/ e .well-known/
+          find "$DIR" -mindepth 1 -maxdepth 1 ! -name writable ! -name .well-known -exec rm -rf {} +
+          tar -C "$DIR" -xzf ~/release-casaemdia.tar.gz
+          rm -f ~/release-casaemdia.tar.gz
+          mv -f ~/.env-casaemdia-novo "$DIR/.env"
+
+          find "$DIR" -type d -exec chmod 755 {} +
+          find "$DIR" -type f -exec chmod 644 {} +
+          chmod 600 "$DIR/.env"
+          find "$DIR/writable" -type d -exec chmod 775 {} +
+
+          echo "PHP no servidor: $(php -r 'echo PHP_VERSION;' 2>/dev/null || echo '?')"
+          echo "Raiz do site:"; ls -la "$DIR" | head -30
+          REMOTO
+
+      - name: Importar estrutura do banco
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.import_db }}
+        env:
+          HOST: ${{ secrets.HOSTINGER_SSH_HOST }}
+          PORT: ${{ secrets.HOSTINGER_SSH_PORT }}
+          USER_SSH: ${{ secrets.HOSTINGER_SSH_USER }}
+          DIR: ${{ secrets.HOSTINGER_PATH }}
+        run: |
+          set -euo pipefail
+          SSH="ssh -i $HOME/.ssh/deploy_key -p $PORT -o BatchMode=yes -o StrictHostKeyChecking=yes $USER_SSH@$HOST"
+          SCP="scp -i $HOME/.ssh/deploy_key -P $PORT -o BatchMode=yes -o StrictHostKeyChecking=yes"
+          $SCP deploy/hostinger/schema-producao.sql "$USER_SSH@$HOST:schema-casaemdia.sql"
+          $SSH "DIR='$DIR' bash -s" <<'REMOTO'
+          set -euo pipefail
+          val() { grep -E "^database\.default\.$1[[:space:]]*=" "$DIR/.env" | head -1 | cut -d= -f2- | sed -E "s/^[[:space:]]*//; s/[[:space:]]*$//; s/^'(.*)'$/\1/; s/^\"(.*)\"$/\1/"; }
+          CNF=$(mktemp) && chmod 600 "$CNF"
+          printf '[client]\nhost=%s\nuser=%s\npassword=%s\n' "$(val hostname)" "$(val username)" "$(val password)" > "$CNF"
+          DB=$(val database)
+          trap 'rm -f "$CNF" ~/schema-casaemdia.sql' EXIT
+          if mysql --defaults-extra-file="$CNF" -N -e "SHOW TABLES LIKE 'usuarios'" "$DB" | grep -q usuarios; then
+            echo "Banco $DB já tem tabelas — importação ignorada para não apagar dados."
+          else
+            mysql --defaults-extra-file="$CNF" "$DB" < ~/schema-casaemdia.sql
+            echo "Tabelas criadas:"; mysql --defaults-extra-file="$CNF" -N -e "SHOW TABLES" "$DB"
+          fi
+          REMOTO
+
+      - name: Testar o site
+        run: |
+          for u in "" login api/v1/health css/style.css .env app/Config/App.php vendor/autoload.php; do
+            printf '%-24s %s\n' "/$u" "$(curl -s -o /dev/null -m 20 -w '%{http_code}' "$SITE_URL/$u")"
           done
+          code=$(curl -s -o /dev/null -m 20 -w '%{http_code}' "$SITE_URL/login")
+          [ "$code" = "200" ] || { echo "::error::/login respondeu $code"; exit 1; }
 
-          # Preferência: SFTP 65002 (Hostinger)
-          export LFTP_PASSWORD="$PASS"
-          set +e
-          lftp -c "
-            set cmd:fail-exit yes;
-            set net:timeout 30;
-            set net:max-retries 2;
-            set sftp:auto-confirm yes;
-            set ssl:verify-certificate no;
-            open -u ${USER}, sftp://${SERVER}:65002;
-            pwd;
-            ls;
-            mirror -R --verbose=1 --parallel=3 \
-              --exclude-glob .env \
-              --exclude-glob .env.* \
-              --exclude-glob vendor/** \
-              --exclude-glob writable/cache/** \
-              --exclude-glob writable/logs/** \
-              --exclude-glob writable/session/** \
-              --exclude-glob writable/debugbar/** \
-              ./release/ ${DIR};
-            bye
-          "
-          RC=$?
-          set -e
-          if [ $RC -eq 0 ]; then
-            echo "SFTP 65002 OK"
-            exit 0
-          fi
-          echo "SFTP 65002 falhou (rc=$RC). Tentando SFTP 22..."
+      - name: Últimos erros do app (se falhar)
+        if: failure()
+        env:
+          HOST: ${{ secrets.HOSTINGER_SSH_HOST }}
+          PORT: ${{ secrets.HOSTINGER_SSH_PORT }}
+          USER_SSH: ${{ secrets.HOSTINGER_SSH_USER }}
+          DIR: ${{ secrets.HOSTINGER_PATH }}
+        run: |
+          [ -f ~/.ssh/deploy_key ] || exit 0
+          ssh -i ~/.ssh/deploy_key -p "$PORT" -o BatchMode=yes -o StrictHostKeyChecking=yes "$USER_SSH@$HOST" \
+            "tail -n 30 \"$DIR\"/writable/logs/log-*.php 2>/dev/null | grep -v '^<?php' | tail -n 30 || true" || true
 
-          set +e
-          lftp -c "
-            set cmd:fail-exit yes;
-            set net:timeout 30;
-            set sftp:auto-confirm yes;
-            open -u ${USER}, sftp://${SERVER}:22;
-            mirror -R --verbose=1 --parallel=2 \
-              --exclude-glob .env \
-              --exclude-glob .env.* \
-              --exclude-glob vendor/** \
-              ./release/ ${DIR};
-            bye
-          "
-          RC=$?
-          set -e
-          if [ $RC -eq 0 ]; then
-            echo "SFTP 22 OK"
-            exit 0
-          fi
-
-          echo "SFTP falhou. Tentando FTPS porta 21..."
-          set +e
-          lftp -c "
-            set cmd:fail-exit yes;
-            set ftp:ssl-force true;
-            set ftp:ssl-protect-data true;
-            set ssl:verify-certificate no;
-            set net:timeout 30;
-            open -u ${USER},${PASS} ftps://${SERVER}:21;
-            mirror -R --verbose=1 \
-              --exclude-glob .env \
-              --exclude-glob vendor/** \
-              ./release/ ${DIR};
-            bye
-          "
-          RC=$?
-          set -e
-          if [ $RC -eq 0 ]; then
-            echo "FTPS OK"
-            exit 0
-          fi
-
-          echo "FALHA: não foi possível conectar via SFTP/FTPS."
-          echo "No hPanel Hostinger → Arquivos → Contas FTP, confirme:"
-          echo "  - Host FTP (pode ser um IP, não o domínio CDN)"
-          echo "  - Porta SFTP 65002 ativa"
-          echo "  - Conta FTP criada/habilitada"
-          exit 1
+      - name: Limpar chave
+        if: always()
+        run: rm -f ~/.ssh/deploy_key

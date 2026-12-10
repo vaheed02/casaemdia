@@ -16,7 +16,7 @@
         <?= csrf_field() ?>
         <div class="field" style="margin:0">
           <label>Comissão padrão sobre novos serviços (%)</label>
-          <input class="input" type="number" name="comissao_percentual" min="0" max="90" step="0.01"
+          <input class="input" type="number" name="comissao_percentual" inputmode="decimal" min="0" max="90" step="0.01"
             value="<?= esc(number_format((float) $pct, 2, '.', '')) ?>" required>
           <p class="hint">Aplicada no momento do agendamento (não altera serviços já criados).</p>
         </div>

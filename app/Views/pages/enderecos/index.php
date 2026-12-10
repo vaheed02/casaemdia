@@ -44,7 +44,7 @@
         <form method="post" action="<?= base_url('enderecos') ?>">
           <?= csrf_field() ?>
           <div class="field"><label>Título</label><input class="input" name="titulo" placeholder="Casa, Trabalho…" value="Casa"></div>
-          <div class="field"><label>CEP</label><input class="input" name="cep" placeholder="00000-000"></div>
+          <div class="field"><label>CEP</label><input class="input" name="cep" inputmode="numeric" autocomplete="postal-code" maxlength="9" placeholder="00000-000"></div>
           <div class="field"><label>Logradouro</label><input class="input" name="logradouro" required></div>
           <div class="grid-2">
             <div class="field"><label>Número</label><input class="input" name="numero"></div>
@@ -53,7 +53,7 @@
           <div class="field"><label>Bairro</label><input class="input" name="bairro" required></div>
           <div class="grid-2">
             <div class="field"><label>Cidade</label><input class="input" name="cidade" required></div>
-            <div class="field"><label>UF</label><input class="input" name="uf" maxlength="2" required placeholder="SP"></div>
+            <div class="field"><label>UF</label><input class="input" name="uf" maxlength="2" autocapitalize="characters" required placeholder="SP"></div>
           </div>
           <label style="display:flex;gap:8px;align-items:center;margin:10px 0">
             <input type="checkbox" name="principal" value="1"> Principal

@@ -7,7 +7,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <title>Criar conta — <?= esc($appNome ?? 'Casa em Dia') ?></title>
     <link rel="icon" type="image/png" href="<?= esc($appIcon ?? base_url('assets/favicon-casa-em-dia.png')) ?>">
-    <link rel="stylesheet" href="<?= base_url('css/style.css') ?>">
+    <link rel="stylesheet" href="<?= base_url('css/style.css') ?>?v=<?= @filemtime(FCPATH . 'css/style.css') ?>">
     <style>
       body.login-page{min-height:100vh;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));background:var(--bg)}
       .login-wrap{width:100%;max-width:520px;background:var(--surface);border:1px solid var(--border);border-radius:20px;padding:36px;box-shadow:var(--shadow-lg)}
@@ -54,22 +54,22 @@
 
     <div class="field">
       <label>Nome completo</label>
-      <input class="input" type="text" name="nome" required value="<?= esc(old('nome') ?? '') ?>">
+      <input class="input" type="text" name="nome" required autocomplete="name" value="<?= esc(old('nome') ?? '') ?>">
     </div>
 
     <div class="field">
       <label>E-mail</label>
-      <input class="input" type="email" name="email" required value="<?= esc(old('email') ?? '') ?>">
+      <input class="input" type="email" name="email" required autocomplete="email" autocapitalize="off" value="<?= esc(old('email') ?? '') ?>">
     </div>
 
     <div class="field">
       <label>Telefone</label>
-      <input class="input" type="text" name="telefone" placeholder="(11) 99999-0000" value="<?= esc(old('telefone') ?? '') ?>">
+      <input class="input" type="tel" name="telefone" inputmode="tel" autocomplete="tel" placeholder="(11) 99999-0000" value="<?= esc(old('telefone') ?? '') ?>">
     </div>
 
     <div class="field">
       <label>Senha</label>
-      <input class="input" type="password" name="senha" required minlength="6" placeholder="mínimo 6 caracteres">
+      <input class="input" type="password" name="senha" required minlength="6" autocomplete="new-password" placeholder="mínimo 6 caracteres">
     </div>
 
     <button type="submit" class="btn btn-green" style="width:100%;justify-content:center;margin-top:8px">Criar conta</button>

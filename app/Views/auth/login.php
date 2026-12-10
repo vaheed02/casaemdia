@@ -7,7 +7,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <title>Entrar — <?= esc($appNome ?? 'Casa em Dia') ?></title>
     <link rel="icon" type="image/png" href="<?= esc($appIcon ?? base_url('assets/favicon-casa-em-dia.png')) ?>">
-    <link rel="stylesheet" href="<?= base_url('css/style.css') ?>">
+    <link rel="stylesheet" href="<?= base_url('css/style.css') ?>?v=<?= @filemtime(FCPATH . 'css/style.css') ?>">
     <style>
       body.login-page{min-height:100vh;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));background:var(--bg)}
       .login-wrap{width:100%;max-width:920px;display:grid;grid-template-columns:1.1fr .9fr;background:var(--surface);border:1px solid var(--border);border-radius:20px;overflow:hidden;box-shadow:var(--shadow-lg)}
@@ -54,12 +54,12 @@
 
       <div class="field">
         <label>E-mail</label>
-        <input class="input" type="email" name="email" required placeholder="seu@email.com" value="<?= esc(old('email') ?? '') ?>">
+        <input class="input" type="email" name="email" required autocomplete="username" autocapitalize="off" placeholder="seu@email.com" value="<?= esc(old('email') ?? '') ?>">
       </div>
 
       <div class="field">
         <label>Senha</label>
-        <input class="input" type="password" name="senha" required placeholder="••••••••">
+        <input class="input" type="password" name="senha" required autocomplete="current-password" placeholder="••••••••">
       </div>
 
       <button type="submit" class="btn btn-green" style="width:100%;justify-content:center;margin-top:8px">Entrar</button>
