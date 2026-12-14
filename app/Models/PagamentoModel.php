@@ -103,7 +103,7 @@ class PagamentoModel extends Model
     public function porPrestador(?string $ini = null, ?string $fim = null): array
     {
         $b = $this->db->table('pagamentos pg')
-            ->select("p.id, p.nome AS prestador_nome, pf.mp_email, COUNT(*) AS qtd,
+            ->select("p.id, p.nome AS prestador_nome, pf.pix_tipo, pf.pix_chave, COUNT(*) AS qtd,
                       COALESCE(SUM(CASE WHEN pg.payout_status = 'pago' THEN pg.valor_liquido_prestador END),0) AS repassado,
                       COALESCE(SUM(CASE WHEN pg.status = 'capturado' AND pg.payout_status <> 'pago' THEN pg.valor_liquido_prestador END),0) AS a_repassar,
                       COALESCE(SUM(CASE WHEN pg.status = 'autorizado' THEN pg.valor_liquido_prestador END),0) AS em_andamento,
@@ -112,7 +112,7 @@ class PagamentoModel extends Model
             ->join('usuarios p', 'p.id = a.prestador_id')
             ->join('perfis_prestador pf', 'pf.usuario_id = p.id', 'left')
             ->whereIn('pg.status', ['autorizado', 'capturado'])
-            ->groupBy('p.id, p.nome, pf.mp_email')
+            ->groupBy('p.id, p.nome, pf.pix_tipo, pf.pix_chave')
             ->orderBy('a_repassar', 'DESC');
         $this->filtrarPeriodo($b, $ini, $fim);
 
@@ -133,7 +133,7 @@ class PagamentoModel extends Model
     public function aRepassar(): array
     {
         return $this->db->table('pagamentos pg')
-            ->select('pg.*, a.data_servico, a.tipo_servico, c.nome AS cliente_nome, p.nome AS prestador_nome, pf.mp_email')
+            ->select('pg.*, a.data_servico, a.tipo_servico, c.nome AS cliente_nome, p.nome AS prestador_nome, pf.pix_tipo, pf.pix_chave')
             ->join('agendamentos a', 'a.id = pg.agendamento_id')
             ->join('usuarios c', 'c.id = a.cliente_id')
             ->join('usuarios p', 'p.id = a.prestador_id')

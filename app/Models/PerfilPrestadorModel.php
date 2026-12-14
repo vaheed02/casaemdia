@@ -14,7 +14,7 @@ class PerfilPrestadorModel extends Model
         'usuario_id', 'foto', 'tipos_servico', 'bio',
         'valor_diaria', 'valor_passeio', 'valor_telhado', 'valor_piscina',
         'valor_jardim', 'valor_hidraulico',
-        'cidade', 'bairro', 'mp_email',
+        'cidade', 'bairro', 'mp_email', 'pix_tipo', 'pix_chave',
         'avaliacao_media', 'total_avaliacoes', 'disponivel',
     ];
 

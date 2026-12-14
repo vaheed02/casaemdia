@@ -119,10 +119,19 @@ $tagPag = static function (string $s): string {
           <div class="repasse-topo">
             <div>
               <b><?= esc($p['prestador_nome']) ?></b>
-              <small>Pag. #<?= (int) $p['id'] ?> · <a href="<?= base_url('agendamentos/' . $p['agendamento_id']) ?>">agend. #<?= (int) $p['agendamento_id'] ?></a> · cliente <?= esc($p['cliente_nome']) ?><?= $p['mp_email'] ? ' · MP ' . esc($p['mp_email']) : '' ?></small>
+              <small>Pag. #<?= (int) $p['id'] ?> · <a href="<?= base_url('agendamentos/' . $p['agendamento_id']) ?>">agend. #<?= (int) $p['agendamento_id'] ?></a> · cliente <?= esc($p['cliente_nome']) ?></small>
             </div>
             <div class="repasse-bruto">Pago pelo cliente<strong><?= $fmt($p['valor_bruto']) ?></strong></div>
           </div>
+          <?php if (! empty($p['pix_chave'])): ?>
+            <div class="pix-repasse">
+              <span>Pix (<?= esc(\App\Libraries\PixChave::rotulo($p['pix_tipo'])) ?>):</span>
+              <code data-pix="<?= esc($p['pix_chave'], 'attr') ?>"><?= esc(\App\Libraries\PixChave::formatar($p['pix_tipo'], $p['pix_chave'])) ?></code>
+              <button class="btn btn-ghost" type="button" data-copiar-pix>Copiar chave</button>
+            </div>
+          <?php else: ?>
+            <div class="pix-repasse sem">O prestador ainda não cadastrou a chave Pix no perfil.</div>
+          <?php endif; ?>
           <div class="repasse-campos">
             <label>Líquido p/ prestador (R$)
               <input class="input money" name="liquido" inputmode="decimal" required data-campo="liquido"
@@ -133,7 +142,7 @@ $tagPag = static function (string $s): string {
                 value="<?= esc(number_format((float) $p['valor_comissao'], 2, ',', '')) ?>">
             </label>
             <label>Ref. transferência
-              <input class="input" name="ref" placeholder="ex.: ID do Pix">
+              <input class="input" name="ref" placeholder="ex.: ID da transação Pix">
             </label>
             <label>Nota
               <input class="input" name="nota" placeholder="opcional">
@@ -226,6 +235,15 @@ $tagPag = static function (string $s): string {
 (function(){
   function num(v){ v = String(v).trim(); if (v.indexOf(',') >= 0) { v = v.replace(/\./g, '').replace(',', '.'); } var n = parseFloat(v); return isNaN(n) ? null : n; }
   function fmt(n){ return n.toFixed(2).replace('.', ','); }
+  document.querySelectorAll('[data-copiar-pix]').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      var chave = btn.parentNode.querySelector('[data-pix]').dataset.pix;
+      var ok = function(){ btn.textContent = 'Copiada!'; setTimeout(function(){ btn.textContent = 'Copiar chave'; }, 2000); };
+      var alternativo = function(){ var t = document.createElement('textarea'); t.value = chave; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); ok(); };
+      if (navigator.clipboard && window.isSecureContext) { navigator.clipboard.writeText(chave).then(ok, alternativo); }
+      else { alternativo(); }
+    });
+  });
   document.querySelectorAll('.repasse-card').forEach(function(card){
     var bruto = parseFloat(card.dataset.bruto);
     var liq = card.querySelector('[data-campo=liquido]'), com = card.querySelector('[data-campo=comissao]');
