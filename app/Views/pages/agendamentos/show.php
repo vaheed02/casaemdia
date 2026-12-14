@@ -122,6 +122,11 @@ $idx  = array_search($st, $flow, true);
         </form>
         <?php endif; ?>
       </div>
+      <?php if (($pagamento['gateway'] ?? '') === 'mercadopago'): ?>
+        <p class="hint pag-espera" data-pag-espera hidden>
+          <span class="pag-espera-ponto"></span> Aguardando a confirmação do Mercado Pago — esta página atualiza sozinha assim que o pagamento for aprovado.
+        </p>
+      <?php endif; ?>
     </div>
   </div>
   <?php endif; ?>
@@ -139,7 +144,7 @@ $idx  = array_search($st, $flow, true);
 
       <?php if ($isPrestador && $st === 'pendente'): ?>
         <?php if ($pagamento && ! in_array($pagamento['status'], ['autorizado', 'capturado'], true)): ?>
-          <span class="hint">Aguardando pagamento do cliente para aceitar.</span>
+          <span class="hint">Aguardando pagamento do cliente para aceitar. <span data-pag-espera hidden>Esta página atualiza sozinha quando o pagamento for aprovado.</span></span>
         <?php else: ?>
         <form method="post" action="<?= base_url('prestador/agendamentos/' . $ag['id'] . '/aceitar') ?>">
           <?= csrf_field() ?>
@@ -220,3 +225,29 @@ $idx  = array_search($st, $flow, true);
   </div>
 </section>
 <?= $this->endSection() ?>
+
+<?php if ($pagamento && ($pagamento['gateway'] ?? '') === 'mercadopago' && in_array($pagamento['status'], ['pendente', 'falhou'], true)): ?>
+<?= $this->section('scripts') ?>
+<script>
+(function(){
+  // Confere o pagamento sozinho enquanto estiver pendente (não depende do webhook nem de recarregar)
+  var url = <?= json_encode(base_url('pagamentos/' . $ag['id'] . '/status')) ?>;
+  var inicio = Date.now(), LIMITE = 20 * 60 * 1000, INTERVALO = 5000;
+  document.querySelectorAll('[data-pag-espera]').forEach(function(el){ el.hidden = false; });
+  function checar(){
+    if (document.hidden) { return setTimeout(checar, INTERVALO); }
+    fetch(url, {headers: {'Accept': 'application/json'}, credentials: 'same-origin', cache: 'no-store'})
+      .then(function(r){ return r.ok ? r.json() : null; })
+      .then(function(d){
+        if (d && d.pago) { window.location.reload(); return; }
+        if (Date.now() - inicio < LIMITE) { setTimeout(checar, INTERVALO); }
+      })
+      .catch(function(){ if (Date.now() - inicio < LIMITE) { setTimeout(checar, INTERVALO * 2); } });
+  }
+  document.addEventListener('visibilitychange', function(){ if (!document.hidden) { inicio = Math.max(inicio, Date.now() - LIMITE + 60000); } });
+  setTimeout(checar, 3000);
+})();
+</script>
+<?= $this->endSection() ?>
+<?php endif; ?>
+

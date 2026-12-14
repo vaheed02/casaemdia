@@ -65,7 +65,6 @@ class AgendamentoService
                 'liquido'            => (float) $vals['valor_prestador'],
                 'descricao'          => $tipoLbl . ' — Agendamento #' . $id,
                 'payer_email'        => $cliente['email'] ?? null,
-                'external_reference' => 'agendamento-' . $id,
             ]);
         } catch (RuntimeException $e) {
             $db->transRollback();

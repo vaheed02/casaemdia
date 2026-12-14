@@ -27,12 +27,64 @@ class MercadoPagoGateway implements PaymentGatewayInterface
         return 'mercadopago';
     }
 
+    /**
+     * Referência externa única por instalação (local e produção usam a mesma conta MP;
+     * sem o sufixo, "agendamento-7" de um ambiente casaria com o pagamento do outro).
+     */
+    public static function referencia(int $agendamentoId): string
+    {
+        return 'agendamento-' . $agendamentoId . '-' . self::sufixoAmbiente();
+    }
+
+    public static function sufixoAmbiente(): string
+    {
+        return substr(hash('sha256', rtrim((string) config('App')->baseURL, '/')), 0, 8);
+    }
+
+    /**
+     * Agendamento a que a referência pertence nesta instalação (null se for de outro ambiente).
+     * Referências antigas ("agendamento-N") são aceitas e validadas depois por valor e data.
+     */
+    public static function agendamentoDaReferencia(string $ref): ?int
+    {
+        if (preg_match('/^agendamento-(\d+)-([0-9a-f]{8})$/', $ref, $m)) {
+            return $m[2] === self::sufixoAmbiente() ? (int) $m[1] : null;
+        }
+        if (preg_match('/^agendamento-(\d+)$/', $ref, $m)) {
+            return (int) $m[1];
+        }
+
+        return null;
+    }
+
+    /**
+     * Confere se o pagamento do MP é mesmo deste agendamento nesta instalação.
+     */
+    private function pagamentoPertence(array $pay, int $agendamentoId, array $pag): bool
+    {
+        $ref = (string) ($pay['external_reference'] ?? '');
+        if ($ref === self::referencia($agendamentoId)) {
+            return true;
+        }
+
+        if ($ref === 'agendamento-' . $agendamentoId) {
+            // Formato antigo: exige mesmo valor e pagamento criado depois da cobrança
+            $valorOk = abs((float) ($pay['transaction_amount'] ?? 0) - (float) $pag['valor_bruto']) < 0.01;
+            $criado  = strtotime((string) ($pay['date_created'] ?? '')) ?: 0;
+            $cobranca = strtotime((string) ($pag['created_at'] ?? '')) ?: 0;
+
+            return $valorOk && ($cobranca === 0 || $criado >= $cobranca - 600);
+        }
+
+        return false;
+    }
+
     public function criarCobranca(array $dados): array
     {
         $agId   = (int) $dados['agendamento_id'];
         $bruto  = round((float) $dados['valor_bruto'], 2);
         $base   = rtrim(base_url(), '/');
-        $extRef = $dados['external_reference'] ?? ('agendamento-' . $agId);
+        $extRef = self::referencia($agId);
 
         if ($bruto < 1) {
             throw new RuntimeException('Valor mínimo para cobrança no Mercado Pago é R$ 1,00.');
@@ -125,9 +177,15 @@ class MercadoPagoGateway implements PaymentGatewayInterface
 
         // Sem payment id: busca no MP por external_reference (não depende de webhook)
         if (! $paymentId) {
-            $ext = 'agendamento-' . $agendamentoId;
             try {
-                $results = $this->client->searchPaymentsByExternalReference($ext);
+                $results = array_merge(
+                    $this->client->searchPaymentsByExternalReference(self::referencia($agendamentoId)),
+                    $this->client->searchPaymentsByExternalReference('agendamento-' . $agendamentoId)
+                );
+                $results = array_values(array_filter(
+                    $results,
+                    fn ($r) => is_array($r) && $this->pagamentoPertence($r, $agendamentoId, $pag)
+                ));
                 // Prefere approved; senão o mais recente
                 $approved = null;
                 foreach ($results as $r) {
@@ -151,6 +209,16 @@ class MercadoPagoGateway implements PaymentGatewayInterface
 
         if ($pay === null) {
             $pay = $this->client->getPayment((string) $paymentId);
+        }
+
+        if (! $this->pagamentoPertence($pay, $agendamentoId, $pag)) {
+            log_message('warning', 'MP: pagamento {pid} ignorado — referência {ref} não é do agendamento {ag} desta instalação', [
+                'pid' => (string) ($pay['id'] ?? $paymentId),
+                'ref' => (string) ($pay['external_reference'] ?? ''),
+                'ag'  => $agendamentoId,
+            ]);
+
+            return $pag;
         }
         $statusMp = (string) ($pay['status'] ?? '');
 

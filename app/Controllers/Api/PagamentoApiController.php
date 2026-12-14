@@ -72,7 +72,6 @@ class PagamentoApiController extends BaseApiController
                     'liquido'            => (float) $ag['valor_prestador'],
                     'descricao'          => 'Agendamento #' . $agendamentoId,
                     'payer_email'        => $cliente['email'] ?? null,
-                    'external_reference' => 'agendamento-' . $agendamentoId,
                 ]);
             } catch (RuntimeException $e) {
                 return $this->jsonError($e->getMessage(), 400);

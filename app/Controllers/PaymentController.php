@@ -3,6 +3,7 @@
 namespace App\Controllers;
 
 use App\Libraries\Payments\MockGateway;
+use CodeIgniter\HTTP\ResponseInterface;
 use App\Libraries\Payments\PaymentGatewayFactory;
 use App\Models\AgendamentoModel;
 use App\Models\PagamentoModel;
@@ -159,6 +160,45 @@ class PaymentController extends BaseController
     }
 
     /**
+     * Status do pagamento em JSON, consultado pela tela do agendamento enquanto o pagamento está pendente.
+     * Consulta o Mercado Pago no máximo a cada 15 s por agendamento (não depende do webhook).
+     */
+    public function status(int $agendamentoId): ResponseInterface
+    {
+        $ag = model(AgendamentoModel::class)->find($agendamentoId);
+        $uid  = $this->usuarioId();
+        $role = $this->usuarioRole();
+        if ($ag === null || ($role !== 'admin' && (int) $ag['cliente_id'] !== $uid && (int) $ag['prestador_id'] !== $uid)) {
+            return $this->response->setStatusCode(404)->setJSON(['ok' => false]);
+        }
+
+        $pag = model(PagamentoModel::class)->doAgendamento($agendamentoId);
+        if ($pag !== null && ($pag['gateway'] ?? '') === 'mercadopago'
+            && in_array($pag['status'], ['pendente', 'falhou'], true)) {
+            $chave = 'mp_status_' . $agendamentoId;
+            if (cache($chave) === null) {
+                cache()->save($chave, 1, 15);
+                try {
+                    $pag = PaymentGatewayFactory::make()->sincronizarPagamento($agendamentoId) ?? $pag;
+                } catch (\Throwable $e) {
+                    log_message('error', 'MP status sync: {msg}', ['msg' => $e->getMessage()]);
+                }
+            }
+        }
+
+        $this->response->removeHeader('Cache-Control');
+
+        return $this->response
+            ->setHeader('Cache-Control', 'no-store')
+            ->setJSON([
+                'ok'         => true,
+                'pagamento'  => $pag['status'] ?? null,
+                'agendamento'=> $ag['status'],
+                'pago'       => in_array($pag['status'] ?? '', ['autorizado', 'capturado'], true),
+            ]);
+    }
+
+    /**
      * Cliente pede re-sincronização do status (útil se webhook não chegou).
      */
     public function sincronizar(int $agendamentoId): mixed
@@ -199,7 +239,6 @@ class PaymentController extends BaseController
             'liquido'            => (float) $ag['valor_prestador'],
             'descricao'          => $tipoLbl . ' — Agendamento #' . $ag['id'],
             'payer_email'        => $cliente['email'] ?? null,
-            'external_reference' => 'agendamento-' . $ag['id'],
         ]);
     }
 }
