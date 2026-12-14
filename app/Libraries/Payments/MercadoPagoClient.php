@@ -23,12 +23,12 @@ class MercadoPagoClient
         $url = rtrim($this->config->apiBase(), '/') . '/' . ltrim($path, '/');
 
         $ch = curl_init($url);
+        $temChave = (bool) array_filter($headers, static fn ($h) => stripos((string) $h, 'X-Idempotency-Key:') === 0);
         $hdr = array_merge([
             'Authorization: Bearer ' . $this->config->accessToken,
             'Content-Type: application/json',
             'Accept: application/json',
-            'X-Idempotency-Key: ' . bin2hex(random_bytes(16)),
-        ], $headers);
+        ], $temChave ? [] : ['X-Idempotency-Key: ' . bin2hex(random_bytes(16))], $headers);
 
         curl_setopt_array($ch, [
             CURLOPT_RETURNTRANSFER => true,
@@ -71,6 +71,14 @@ class MercadoPagoClient
     public function createPreference(array $payload): array
     {
         return $this->request('POST', '/checkout/preferences', $payload);
+    }
+
+    /**
+     * Cria um pagamento direto (ex.: Pix). A chave de idempotência evita cobrança duplicada em duplo clique.
+     */
+    public function createPayment(array $payload, string $idempotencyKey): array
+    {
+        return $this->request('POST', '/v1/payments', $payload, ['X-Idempotency-Key: ' . $idempotencyKey]);
     }
 
     public function getPayment(string $paymentId): array

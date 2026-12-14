@@ -165,6 +165,64 @@ class MercadoPagoGateway implements PaymentGatewayInterface
         return $this->pagamentos->find($id);
     }
 
+    /**
+     * Cria (ou reaproveita) um Pix pela API de pagamentos: QR Code exibido na própria página do site.
+     */
+    public function criarPix(int $agendamentoId, ?string $payerEmail, string $descricao): array
+    {
+        $pag = $this->pagamentos->doAgendamento($agendamentoId);
+        if ($pag === null) {
+            throw new RuntimeException('Pagamento não encontrado.');
+        }
+        if (in_array($pag['status'], ['autorizado', 'capturado'], true)) {
+            return $pag;
+        }
+
+        $meta = json_decode((string) ($pag['meta_json'] ?? ''), true) ?: [];
+        $pix  = $meta['pix'] ?? null;
+        if (is_array($pix) && ! empty($pix['qr_code']) && strtotime((string) ($pix['expira_em'] ?? '')) > time() + 120) {
+            return $pag; // Pix ainda válido: reaproveita o mesmo QR
+        }
+
+        $base   = rtrim(base_url(), '/');
+        $expira = date('Y-m-d\TH:i:s.000P', time() + 30 * 60);
+        $payload = [
+            'transaction_amount' => round((float) $pag['valor_bruto'], 2),
+            'description'        => mb_substr($descricao, 0, 120),
+            'payment_method_id'  => 'pix',
+            'payer'              => ['email' => (string) $payerEmail],
+            'external_reference' => self::referencia($agendamentoId),
+            'date_of_expiration' => $expira,
+            'metadata'           => ['agendamento_id' => $agendamentoId],
+        ];
+        if (str_starts_with($base, 'https://')) {
+            $payload['notification_url'] = $base . '/webhooks/mercadopago';
+        }
+
+        $pay = $this->client->createPayment($payload, 'pix-' . $agendamentoId . '-' . self::sufixoAmbiente() . '-' . intdiv(time(), 60));
+        $td  = $pay['point_of_interaction']['transaction_data'] ?? [];
+        if (empty($td['qr_code'])) {
+            throw new RuntimeException('Mercado Pago não retornou o QR Code do Pix.');
+        }
+
+        $meta['pix'] = [
+            'payment_id'     => (string) $pay['id'],
+            'qr_code'        => (string) $td['qr_code'],
+            'qr_code_base64' => (string) ($td['qr_code_base64'] ?? ''),
+            'expira_em'      => date('Y-m-d H:i:s', strtotime((string) ($pay['date_of_expiration'] ?? $expira))),
+        ];
+
+        $this->pagamentos->update($pag['id'], [
+            'mp_payment_id' => (string) $pay['id'],
+            'mp_status'     => (string) ($pay['status'] ?? 'pending'),
+            'gateway_ref'   => (string) $pay['id'],
+            'status'        => 'pendente',
+            'meta_json'     => json_encode($meta, JSON_UNESCAPED_UNICODE),
+        ]);
+
+        return $this->pagamentos->find($pag['id']);
+    }
+
     public function sincronizarPagamento(int $agendamentoId, ?string $mpPaymentId = null): ?array
     {
         $pag = $this->pagamentos->doAgendamento($agendamentoId);
@@ -172,11 +230,25 @@ class MercadoPagoGateway implements PaymentGatewayInterface
             return null;
         }
 
-        $paymentId = $mpPaymentId ?: $pag['mp_payment_id'];
         $pay       = null;
+        $paymentId = $mpPaymentId ?: $pag['mp_payment_id'];
 
-        // Sem payment id: busca no MP por external_reference (não depende de webhook)
-        if (! $paymentId) {
+        // 1) Pagamento informado (webhook/retorno) ou já vinculado
+        if ($paymentId) {
+            $cand = $this->client->getPayment((string) $paymentId);
+            if ($this->pagamentoPertence($cand, $agendamentoId, $pag)) {
+                $pay = $cand;
+            } else {
+                log_message('warning', 'MP: pagamento {pid} ignorado — referência {ref} não é do agendamento {ag} desta instalação', [
+                    'pid' => (string) ($cand['id'] ?? $paymentId),
+                    'ref' => (string) ($cand['external_reference'] ?? ''),
+                    'ag'  => $agendamentoId,
+                ]);
+            }
+        }
+
+        // 2) Ainda não aprovado: procura por referência (cliente pode ter pago por outro meio, ex.: cartão após gerar Pix)
+        if ($pay === null || ($pay['status'] ?? '') !== 'approved') {
             try {
                 $results = array_merge(
                     $this->client->searchPaymentsByExternalReference(self::referencia($agendamentoId)),
@@ -186,42 +258,25 @@ class MercadoPagoGateway implements PaymentGatewayInterface
                     $results,
                     fn ($r) => is_array($r) && $this->pagamentoPertence($r, $agendamentoId, $pag)
                 ));
-                // Prefere approved; senão o mais recente
-                $approved = null;
                 foreach ($results as $r) {
                     if (($r['status'] ?? '') === 'approved') {
-                        $approved = $r;
+                        $pay = $r;
                         break;
                     }
                 }
-                $pay = $approved ?: ($results[0] ?? null);
-                if (is_array($pay) && ! empty($pay['id'])) {
-                    $paymentId = (string) $pay['id'];
+                if ($pay === null) {
+                    $pay = $results[0] ?? null;
                 }
             } catch (RuntimeException $e) {
                 log_message('error', 'MP search external_reference: ' . $e->getMessage());
             }
         }
 
-        if (! $paymentId) {
+        if ($pay === null || empty($pay['id'])) {
             return $pag;
         }
 
-        if ($pay === null) {
-            $pay = $this->client->getPayment((string) $paymentId);
-        }
-
-        if (! $this->pagamentoPertence($pay, $agendamentoId, $pag)) {
-            log_message('warning', 'MP: pagamento {pid} ignorado — referência {ref} não é do agendamento {ag} desta instalação', [
-                'pid' => (string) ($pay['id'] ?? $paymentId),
-                'ref' => (string) ($pay['external_reference'] ?? ''),
-                'ag'  => $agendamentoId,
-            ]);
-
-            return $pag;
-        }
         $statusMp = (string) ($pay['status'] ?? '');
-
         $map = [
             'approved'     => 'autorizado',
             'authorized'   => 'autorizado',
@@ -233,30 +288,48 @@ class MercadoPagoGateway implements PaymentGatewayInterface
             'refunded'     => 'estornado',
             'charged_back' => 'estornado',
         ];
-
         $local = $map[$statusMp] ?? $pag['status'];
 
         // Se já capturado contabilmente, não rebaixa
         if ($pag['status'] === 'capturado' && $local === 'autorizado') {
             $local = 'capturado';
         }
+        // Pagamento já aprovado nunca volta para pendente
+        if (in_array($pag['status'], ['autorizado', 'capturado'], true) && $local === 'pendente') {
+            return $pag;
+        }
+
+        $meta = json_decode((string) ($pag['meta_json'] ?? ''), true) ?: [];
+        $meta['preference_id'] = $pag['mp_preference_id'];
+        $meta['last_payment']  = $pay;
+
+        // Pix expirado/cancelado antes de pagar: o agendamento continua aguardando pagamento
+        if ($statusMp === 'cancelled' && in_array($pag['status'], ['pendente', 'falhou'], true)) {
+            unset($meta['pix']);
+            $this->pagamentos->where('status', $pag['status'])->update($pag['id'], [
+                'mp_payment_id' => null,
+                'mp_status'     => $statusMp,
+                'status'        => 'pendente',
+                'meta_json'     => json_encode($meta, JSON_UNESCAPED_UNICODE),
+            ]);
+
+            return $this->pagamentos->find($pag['id']);
+        }
 
         $update = [
-            'mp_payment_id' => (string) ($pay['id'] ?? $paymentId),
+            'mp_payment_id' => (string) $pay['id'],
             'mp_status'     => $statusMp,
-            'gateway_ref'   => (string) ($pay['id'] ?? $pag['gateway_ref']),
+            'gateway_ref'   => (string) $pay['id'],
             'status'        => $local,
-            'meta_json'     => json_encode([
-                'preference_id' => $pag['mp_preference_id'],
-                'last_payment'  => $pay,
-            ], JSON_UNESCAPED_UNICODE),
+            'meta_json'     => json_encode($meta, JSON_UNESCAPED_UNICODE),
         ];
 
         if (in_array($local, ['autorizado', 'capturado'], true) && empty($pag['autorizado_em'])) {
             $update['autorizado_em'] = date('Y-m-d H:i:s');
         }
 
-        $this->pagamentos->update($pag['id'], $update);
+        // Só grava se ninguém mudou o status enquanto consultávamos o MP (webhook x tela ao mesmo tempo)
+        $this->pagamentos->where('status', $pag['status'])->update($pag['id'], $update);
 
         return $this->pagamentos->find($pag['id']);
     }

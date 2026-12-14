@@ -113,7 +113,7 @@ $idx  = array_search($st, $flow, true);
       <div class="btn-row">
         <a class="btn btn-green" href="<?= base_url('pagamentos/checkout/' . $ag['id']) ?>">
           <svg class="ic"><use href="#i-money"/></svg>
-          <?= ($pagamento['gateway'] ?? '') === 'mercadopago' ? 'Pagar com Mercado Pago' : 'Pagar agora' ?>
+          Pagar (Pix ou cartão)
         </a>
         <?php if (($pagamento['gateway'] ?? '') === 'mercadopago'): ?>
         <form method="post" action="<?= base_url('pagamentos/' . $ag['id'] . '/sincronizar') ?>">
@@ -138,7 +138,7 @@ $idx  = array_search($st, $flow, true);
       <?php if ($isCliente && $pagamento && in_array($pagamento['status'], ['pendente', 'falhou'], true)): ?>
         <a class="btn btn-green" href="<?= base_url('pagamentos/checkout/' . $ag['id']) ?>">
           <svg class="ic"><use href="#i-money"/></svg>
-          <?= ($pagamento['gateway'] ?? '') === 'mercadopago' ? 'Pagar com Mercado Pago' : 'Pagar agora' ?>
+          Pagar (Pix ou cartão)
         </a>
       <?php endif; ?>
 

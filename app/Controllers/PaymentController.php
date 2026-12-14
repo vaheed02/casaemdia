@@ -64,25 +64,123 @@ class PaymentController extends BaseController
                 ->with('error', 'Link de pagamento indisponível no momento. Tente novamente em alguns minutos.');
         }
 
-        // Mercado Pago: se não tem URL, regenera preference
-        if (empty($pag['checkout_url']) || in_array($pag['status'], ['pendente', 'falhou'], true)) {
-            try {
-                if (empty($pag['checkout_url']) || $pag['status'] === 'falhou') {
-                    $pag = $this->recriarCobranca($ag);
-                }
-            } catch (RuntimeException $e) {
-                log_message('error', 'Checkout: {msg}', ['msg' => $e->getMessage()]);
+        // Mercado Pago: cliente escolhe Pix (QR na própria página) ou cartão/outros (Checkout do MP)
+        return $this->renderPage('pages/pagamentos/escolher', [
+            'title'      => 'Pagar agendamento #' . $agendamentoId,
+            'activePage' => 'meus-agendamentos',
+            'ag'         => $ag,
+            'pagamento'  => $pag,
+        ]);
+    }
 
-                return redirect()->to(base_url('agendamentos/' . $agendamentoId))
-                    ->with('error', 'Não foi possível gerar o pagamento no momento. Tente novamente em alguns minutos.');
+    /**
+     * Carrega agendamento + pagamento do cliente logado (ou admin). Retorna [ag, pag] ou um redirect.
+     */
+    private function agendamentoDoCliente(int $agendamentoId): array|\CodeIgniter\HTTP\RedirectResponse
+    {
+        $ag = model(AgendamentoModel::class)->comRelacoes($agendamentoId);
+        if ($ag === null) {
+            return redirect()->to(base_url('agendamentos'))->with('error', 'Agendamento não encontrado.');
+        }
+        if ($this->usuarioRole() !== 'admin' && (int) $ag['cliente_id'] !== $this->usuarioId()) {
+            return redirect()->to(base_url('dashboard'))->with('error', 'Acesso negado.');
+        }
+        $pag = model(PagamentoModel::class)->doAgendamento($agendamentoId);
+        if ($pag === null || ($pag['gateway'] ?? '') !== 'mercadopago') {
+            return redirect()->to(base_url('pagamentos/checkout/' . $agendamentoId));
+        }
+        if (in_array($pag['status'], ['autorizado', 'capturado'], true)) {
+            return redirect()->to(base_url('agendamentos/' . $agendamentoId))
+                ->with('success', 'Pagamento confirmado! O prestador já pode aceitar o serviço.');
+        }
+
+        return [$ag, $pag];
+    }
+
+    /**
+     * Gera (ou reaproveita) o Pix e mostra o QR Code.
+     */
+    public function gerarPix(int $agendamentoId): mixed
+    {
+        $r = $this->agendamentoDoCliente($agendamentoId);
+        if (! is_array($r)) {
+            return $r;
+        }
+        [$ag] = $r;
+
+        try {
+            $cliente = model(UsuarioModel::class)->find((int) $ag['cliente_id']);
+            $gw      = PaymentGatewayFactory::make();
+            if (! $gw instanceof \App\Libraries\Payments\MercadoPagoGateway) {
+                throw new RuntimeException('Pix indisponível.');
             }
+            $gw->criarPix(
+                $agendamentoId,
+                $cliente['email'] ?? null,
+                config('Servicos')->label((string) $ag['tipo_servico']) . ' — Agendamento #' . $agendamentoId
+            );
+        } catch (RuntimeException $e) {
+            log_message('error', 'Pix: {msg}', ['msg' => $e->getMessage()]);
+
+            return redirect()->to(base_url('pagamentos/checkout/' . $agendamentoId))
+                ->with('error', 'Não foi possível gerar o Pix agora. Tente novamente ou pague com cartão.');
+        }
+
+        return redirect()->to(base_url('pagamentos/pix/' . $agendamentoId));
+    }
+
+    public function pix(int $agendamentoId): mixed
+    {
+        $r = $this->agendamentoDoCliente($agendamentoId);
+        if (! is_array($r)) {
+            return $r;
+        }
+        [$ag, $pag] = $r;
+
+        $meta = json_decode((string) ($pag['meta_json'] ?? ''), true) ?: [];
+        $pix  = $meta['pix'] ?? null;
+        if (! is_array($pix) || empty($pix['qr_code']) || strtotime((string) $pix['expira_em']) <= time()) {
+            $redir = redirect()->to(base_url('pagamentos/checkout/' . $agendamentoId));
+
+            return is_array($pix) ? $redir->with('error', 'O Pix expirou. Gere um novo para pagar.') : $redir;
+        }
+
+        return $this->renderPage('pages/pagamentos/pix', [
+            'title'      => 'Pagar com Pix — agendamento #' . $agendamentoId,
+            'activePage' => 'meus-agendamentos',
+            'ag'         => $ag,
+            'pagamento'  => $pag,
+            'pix'        => $pix,
+        ]);
+    }
+
+    /**
+     * Cartão e outros meios: Checkout Pro do Mercado Pago.
+     */
+    public function cartao(int $agendamentoId): mixed
+    {
+        $r = $this->agendamentoDoCliente($agendamentoId);
+        if (! is_array($r)) {
+            return $r;
+        }
+        [$ag, $pag] = $r;
+
+        try {
+            if (empty($pag['checkout_url']) || $pag['status'] === 'falhou') {
+                $pag = $this->recriarCobranca($ag);
+            }
+        } catch (RuntimeException $e) {
+            log_message('error', 'Checkout: {msg}', ['msg' => $e->getMessage()]);
+
+            return redirect()->to(base_url('pagamentos/checkout/' . $agendamentoId))
+                ->with('error', 'Não foi possível abrir o Mercado Pago agora. Tente o Pix ou aguarde alguns minutos.');
         }
 
         if (! empty($pag['checkout_url'])) {
             return redirect()->to($pag['checkout_url']);
         }
 
-        return redirect()->to(base_url('agendamentos/' . $agendamentoId))
+        return redirect()->to(base_url('pagamentos/checkout/' . $agendamentoId))
             ->with('error', 'Link de pagamento indisponível no momento. Tente novamente em alguns minutos.');
     }
 
@@ -161,7 +259,7 @@ class PaymentController extends BaseController
 
     /**
      * Status do pagamento em JSON, consultado pela tela do agendamento enquanto o pagamento está pendente.
-     * Consulta o Mercado Pago no máximo a cada 15 s por agendamento (não depende do webhook).
+     * Consulta o Mercado Pago no máximo a cada 8 s por agendamento (não depende do webhook).
      */
     public function status(int $agendamentoId): ResponseInterface
     {
@@ -177,7 +275,7 @@ class PaymentController extends BaseController
             && in_array($pag['status'], ['pendente', 'falhou'], true)) {
             $chave = 'mp_status_' . $agendamentoId;
             if (cache($chave) === null) {
-                cache()->save($chave, 1, 15);
+                cache()->save($chave, 1, 8);
                 try {
                     $pag = PaymentGatewayFactory::make()->sincronizarPagamento($agendamentoId) ?? $pag;
                 } catch (\Throwable $e) {
