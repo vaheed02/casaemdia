@@ -70,29 +70,95 @@ class AdminController extends BaseController
     }
 
     /**
-     * Admin confirma repasse do líquido ao prestador (dinheiro saiu da conta MP da plataforma).
+     * Admin define líquido e comissão e registra o repasse:
+     * o líquido vai para o prestador e a comissão é creditada à plataforma.
      */
     public function repassar(int $pagamentoId): mixed
     {
         $this->exigeRole('admin');
 
+        $pagModel = model(PagamentoModel::class);
+        $pag      = $pagModel->find($pagamentoId);
+        if ($pag === null || $pag['status'] !== 'capturado' || ($pag['payout_status'] ?? '') === 'pago') {
+            return redirect()->back()->with('error', 'Só é possível repassar pagamentos capturados e com repasse pendente.');
+        }
+
+        $num = static function ($v): ?float {
+            $v = trim((string) $v);
+            if ($v === '') {
+                return null;
+            }
+            $v = str_contains($v, ',') ? str_replace(['.', ','], ['', '.'], $v) : $v;
+
+            return is_numeric($v) ? round((float) $v, 2) : null;
+        };
+
+        $bruto    = round((float) $pag['valor_bruto'], 2);
+        $liquido  = $num($this->request->getPost('liquido')) ?? round((float) $pag['valor_liquido_prestador'], 2);
+        $comissao = $num($this->request->getPost('comissao')) ?? round((float) $pag['valor_comissao'], 2);
+
+        if ($liquido < 0 || $comissao < 0) {
+            return redirect()->back()->with('error', 'Líquido e comissão não podem ser negativos.');
+        }
+        if (abs(($liquido + $comissao) - $bruto) > 0.009) {
+            return redirect()->back()->with('error', sprintf(
+                'Líquido (R$ %s) + comissão (R$ %s) precisa somar o valor pago (R$ %s).',
+                number_format($liquido, 2, ',', '.'),
+                number_format($comissao, 2, ',', '.'),
+                number_format($bruto, 2, ',', '.')
+            ));
+        }
+
         $nota = trim((string) $this->request->getPost('nota'));
         $ref  = trim((string) $this->request->getPost('ref'));
+        $ajustado = abs($liquido - (float) $pag['valor_liquido_prestador']) > 0.009;
+
+        $db = \Config\Database::connect();
+        $db->transStart();
+
+        // Valores definidos pelo admin passam a valer no pagamento e no agendamento
+        $pagModel->update($pagamentoId, [
+            'valor_liquido_prestador' => $liquido,
+            'valor_comissao'          => $comissao,
+        ]);
+        model(\App\Models\AgendamentoModel::class)->update((int) $pag['agendamento_id'], [
+            'valor_prestador'     => $liquido,
+            'comissao_valor'      => $comissao,
+            'comissao_percentual' => $bruto > 0 ? round($comissao / $bruto * 100, 2) : 0,
+        ]);
 
         try {
-            $pag = PaymentGatewayFactory::make()->registrarRepasse($pagamentoId, [
-                'nota' => $nota !== '' ? $nota : null,
+            $ok = PaymentGatewayFactory::make()->registrarRepasse($pagamentoId, [
+                'nota' => $nota !== '' ? $nota : ($ajustado ? 'Valores ajustados pelo admin no repasse.' : null),
                 'ref'  => $ref !== '' ? $ref : null,
             ]);
-            if ($pag === null) {
-                return redirect()->back()->with('error', 'Só é possível repassar pagamentos capturados e com líquido pendente.');
-            }
-
-            return redirect()->to(base_url('admin/pagamentos'))
-                ->with('success', 'Repasse #' . $pagamentoId . ' registrado. Comissão permanece retida na plataforma.');
         } catch (RuntimeException $e) {
+            $db->transRollback();
+
             return redirect()->back()->with('error', $e->getMessage());
         }
+        if ($ok === null) {
+            $db->transRollback();
+
+            return redirect()->back()->with('error', 'Só é possível repassar pagamentos capturados e com repasse pendente.');
+        }
+
+        $pagModel->update($pagamentoId, [
+            'comissao_creditada_em' => date('Y-m-d H:i:s'),
+            'repasse_admin_id'      => $this->usuarioId(),
+        ]);
+        $db->transComplete();
+
+        if (! $db->transStatus()) {
+            return redirect()->back()->with('error', 'Não foi possível registrar o repasse. Tente novamente.');
+        }
+
+        return redirect()->to(base_url('admin/pagamentos'))->with('success', sprintf(
+            'Repasse #%d registrado: R$ %s para o prestador e R$ %s de comissão creditada à plataforma.',
+            $pagamentoId,
+            number_format($liquido, 2, ',', '.'),
+            number_format($comissao, 2, ',', '.')
+        ));
     }
 
     public function sincronizar(int $pagamentoId): mixed

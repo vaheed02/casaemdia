@@ -16,6 +16,7 @@ class PagamentoModel extends Model
         'autorizado_em', 'capturado_em',
         'mp_preference_id', 'mp_payment_id', 'mp_status', 'checkout_url',
         'payout_status', 'payout_ref', 'payout_em', 'payout_nota', 'meta_json',
+        'comissao_creditada_em', 'repasse_admin_id',
     ];
 
     public function doAgendamento(int $agendamentoId): ?array
@@ -54,13 +55,15 @@ class PagamentoModel extends Model
         $repasses = $this->db->table('pagamentos')
             ->select("COALESCE(SUM(CASE WHEN payout_status='pendente' THEN valor_liquido_prestador ELSE 0 END),0) AS a_repassar,
                       COALESCE(SUM(CASE WHEN payout_status='pago' THEN valor_liquido_prestador ELSE 0 END),0) AS repassado,
-                      COALESCE(SUM(CASE WHEN status='autorizado' THEN valor_bruto ELSE 0 END),0) AS retido_aguardando_servico")
+                      COALESCE(SUM(CASE WHEN status='autorizado' THEN valor_bruto ELSE 0 END),0) AS retido_aguardando_servico,
+                      COALESCE(SUM(CASE WHEN status='capturado' AND payout_status='pago' THEN valor_comissao ELSE 0 END),0) AS comissao_creditada,
+                      COALESCE(SUM(CASE WHEN status='capturado' AND payout_status<>'pago' THEN valor_comissao ELSE 0 END),0) AS comissao_a_creditar")
             ->get()
             ->getRowArray();
 
         return array_merge(
             $row ?: ['bruto' => 0, 'comissao' => 0, 'liquido' => 0, 'qtd' => 0],
-            $repasses ?: ['a_repassar' => 0, 'repassado' => 0, 'retido_aguardando_servico' => 0]
+            $repasses ?: ['a_repassar' => 0, 'repassado' => 0, 'retido_aguardando_servico' => 0, 'comissao_creditada' => 0, 'comissao_a_creditar' => 0]
         );
     }
 

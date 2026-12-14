@@ -82,6 +82,9 @@ $routes->group('api/v1', ['filter' => 'cors'], static function ($routes) {
 
 $routes->group('', ['filter' => 'auth'], static function ($routes) {
     $routes->get('pagamentos/checkout/(:num)', 'PaymentController::checkout/$1');
+    $routes->post('pagamentos/pix/(:num)', 'PaymentController::gerarPix/$1');
+    $routes->get('pagamentos/pix/(:num)', 'PaymentController::pix/$1');
+    $routes->get('pagamentos/cartao/(:num)', 'PaymentController::cartao/$1');
     $routes->post('pagamentos/mock/(:num)/confirmar', 'PaymentController::confirmarMock/$1');
     $routes->post('pagamentos/(:num)/sincronizar', 'PaymentController::sincronizar/$1');
     $routes->get('pagamentos/(:num)/status', 'PaymentController::status/$1');

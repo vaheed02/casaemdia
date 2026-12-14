@@ -6,7 +6,7 @@
   <div class="page-title-row">
     <div class="t">
       <h2>Comissões da plataforma</h2>
-      <p>Valores retidos automaticamente na conta Mercado Pago da plataforma após confirmação do serviço.</p>
+      <p>A comissão é creditada à plataforma quando o admin registra o repasse do líquido ao prestador.</p>
     </div>
   </div>
 
@@ -29,8 +29,12 @@
 
   <div class="stats">
     <div class="stat" style="--accent:var(--imbel-emerald);--accent-bg:#ecfdf5">
-      <div class="num"><?= $fmt($totais['comissao'] ?? 0) ?></div>
-      <div class="lbl">Total de comissões capturadas</div>
+      <div class="num"><?= $fmt($totais['comissao_creditada'] ?? 0) ?></div>
+      <div class="lbl">Comissão creditada à plataforma</div>
+    </div>
+    <div class="stat" style="--accent:var(--amber);--accent-bg:var(--amber-bg)">
+      <div class="num"><?= $fmt($totais['comissao_a_creditar'] ?? 0) ?></div>
+      <div class="lbl">A creditar (repasse pendente)</div>
     </div>
     <div class="stat" style="--accent:var(--imbel-navy);--accent-bg:#e8eef5">
       <div class="num"><?= (int) ($totais['qtd'] ?? 0) ?></div>
@@ -52,7 +56,7 @@
             <th>Prestador</th>
             <th>Bruto</th>
             <th>Comissão</th>
-            <th>Capturado em</th>
+            <th>Situação</th>
           </tr>
         </thead>
         <tbody>
@@ -63,11 +67,18 @@
               <td><?= esc($p['prestador_nome']) ?></td>
               <td class="money"><?= $fmt($p['valor_bruto']) ?></td>
               <td class="money"><?= $fmt($p['valor_comissao']) ?></td>
-              <td><?= $p['capturado_em'] ? esc(date('d/m/Y H:i', strtotime($p['capturado_em']))) : '—' ?></td>
+              <td>
+                <?php if (($p['payout_status'] ?? '') === 'pago'): ?>
+                  <span class="tag green">creditada</span>
+                  <small style="color:var(--ink-500)"><?= ! empty($p['comissao_creditada_em']) ? esc(date('d/m/Y H:i', strtotime($p['comissao_creditada_em']))) : '' ?></small>
+                <?php else: ?>
+                  <span class="tag gold">aguardando repasse</span>
+                <?php endif; ?>
+              </td>
             </tr>
           <?php endforeach; ?>
           <?php if (empty($lista)): ?>
-            <tr><td colspan="6" style="text-align:center;color:var(--ink-500)">Nenhuma comissão capturada ainda.</td></tr>
+            <tr><td colspan="6" style="text-align:center;color:var(--ink-500)">Nenhuma comissão ainda.</td></tr>
           <?php endif; ?>
         </tbody>
       </table>

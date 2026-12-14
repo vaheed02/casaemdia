@@ -34,7 +34,7 @@ $tagPag = static function (string $s): string {
     </div>
     <div class="stat" style="--accent:var(--imbel-emerald);--accent-bg:#ecfdf5">
       <div class="num"><?= $fmt($totais['comissao'] ?? 0) ?></div>
-      <div class="lbl">Comissão retida (capturado)</div>
+      <div class="lbl">Comissão da plataforma (serviços pagos)</div>
     </div>
     <div class="stat" style="--accent:var(--amber);--accent-bg:var(--amber-bg)">
       <div class="num"><?= $fmt($totais['a_repassar'] ?? 0) ?></div>
@@ -112,43 +112,45 @@ $tagPag = static function (string $s): string {
   <?php if (! empty($aRepassar)): ?>
   <div class="panel" style="margin-bottom:16px">
     <div class="panel-head"><h3>Fila de repasses</h3></div>
-    <div class="tbl-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Pag.</th>
-            <th>Agend.</th>
-            <th>Prestador</th>
-            <th>E-mail MP</th>
-            <th>Líquido</th>
-            <th>Comissão</th>
-            <th>Ação</th>
-          </tr>
-        </thead>
-        <tbody>
-          <?php foreach ($aRepassar as $p): ?>
-            <tr>
-              <td>#<?= (int) $p['id'] ?></td>
-              <td><a href="<?= base_url('agendamentos/' . $p['agendamento_id']) ?>">#<?= (int) $p['agendamento_id'] ?></a></td>
-              <td><?= esc($p['prestador_nome']) ?></td>
-              <td><?= esc($p['mp_email'] ?: '—') ?></td>
-              <td class="money"><?= $fmt($p['valor_liquido_prestador']) ?></td>
-              <td class="money"><?= $fmt($p['valor_comissao']) ?></td>
-              <td>
-                <form method="post" action="<?= base_url('admin/pagamentos/' . $p['id'] . '/repassar') ?>" class="btn-row" style="gap:6px">
-                  <?= csrf_field() ?>
-                  <input class="input" name="ref" placeholder="Ref. transferência" style="min-width:120px;max-width:160px">
-                  <input class="input" name="nota" placeholder="Nota (opcional)" style="min-width:120px">
-                  <button class="btn btn-green" type="submit" onclick="return confirm('Confirma que o líquido já foi transferido ao prestador?');">Marcar repassado</button>
-                </form>
-              </td>
-            </tr>
-          <?php endforeach; ?>
-        </tbody>
-      </table>
+    <div class="panel-body repasse-lista">
+      <?php foreach ($aRepassar as $p): ?>
+        <form method="post" action="<?= base_url('admin/pagamentos/' . $p['id'] . '/repassar') ?>" class="repasse-card" data-bruto="<?= esc(number_format((float) $p['valor_bruto'], 2, '.', '')) ?>"
+          onsubmit="return confirm('Confirma que transferiu o líquido ao prestador? A comissão será creditada à plataforma.');">
+          <?= csrf_field() ?>
+          <div class="repasse-topo">
+            <div>
+              <b><?= esc($p['prestador_nome']) ?></b>
+              <small>Pag. #<?= (int) $p['id'] ?> · <a href="<?= base_url('agendamentos/' . $p['agendamento_id']) ?>">agend. #<?= (int) $p['agendamento_id'] ?></a> · cliente <?= esc($p['cliente_nome']) ?><?= $p['mp_email'] ? ' · MP ' . esc($p['mp_email']) : '' ?></small>
+            </div>
+            <div class="repasse-bruto">Pago pelo cliente<strong><?= $fmt($p['valor_bruto']) ?></strong></div>
+          </div>
+          <div class="repasse-campos">
+            <label>Líquido p/ prestador (R$)
+              <input class="input money" name="liquido" inputmode="decimal" required data-campo="liquido"
+                value="<?= esc(number_format((float) $p['valor_liquido_prestador'], 2, ',', '')) ?>">
+            </label>
+            <label>Comissão da plataforma (R$)
+              <input class="input money" name="comissao" inputmode="decimal" required data-campo="comissao"
+                value="<?= esc(number_format((float) $p['valor_comissao'], 2, ',', '')) ?>">
+            </label>
+            <label>Ref. transferência
+              <input class="input" name="ref" placeholder="ex.: ID do Pix">
+            </label>
+            <label>Nota
+              <input class="input" name="nota" placeholder="opcional">
+            </label>
+          </div>
+          <div class="repasse-rodape">
+            <span class="repasse-pct" data-pct></span>
+            <button class="btn btn-green" type="submit">Marcar repassado</button>
+          </div>
+        </form>
+      <?php endforeach; ?>
     </div>
     <div class="panel-body hint">
-      O valor bruto já está na conta Mercado Pago da plataforma. A comissão permanece retida; registre aqui o repasse do líquido ao prestador (PIX/transferência).
+      O valor pago pelo cliente está na conta Mercado Pago da plataforma. Ajuste o líquido ou a comissão se precisar
+      (um recalcula o outro). Ao marcar como repassado, o <b>líquido</b> fica registrado como pago ao prestador
+      e a <b>comissão</b> é creditada à plataforma (veja em Comissões).
     </div>
   </div>
   <?php endif; ?>
@@ -218,4 +220,29 @@ $tagPag = static function (string $s): string {
     </div>
   </div>
 </section>
+<?= $this->endSection() ?>
+
+<?= $this->section('scripts') ?>
+<script>
+(function(){
+  function num(v){ v = String(v).trim(); if (v.indexOf(',') >= 0) { v = v.replace(/\./g, '').replace(',', '.'); } var n = parseFloat(v); return isNaN(n) ? null : n; }
+  function fmt(n){ return n.toFixed(2).replace('.', ','); }
+  document.querySelectorAll('.repasse-card').forEach(function(card){
+    var bruto = parseFloat(card.dataset.bruto);
+    var liq = card.querySelector('[data-campo=liquido]'), com = card.querySelector('[data-campo=comissao]');
+    var pct = card.querySelector('[data-pct]'), btn = card.querySelector('button[type=submit]');
+    function atualizar(){
+      var l = num(liq.value), c = num(com.value);
+      var ok = l !== null && c !== null && l >= 0 && c >= 0 && Math.abs(l + c - bruto) < 0.009;
+      pct.textContent = ok ? ('Comissão de ' + (bruto > 0 ? (c / bruto * 100).toFixed(1).replace('.', ',') : '0') + '%')
+                           : 'Líquido + comissão precisa somar R$ ' + fmt(bruto);
+      pct.classList.toggle('erro', !ok);
+      btn.disabled = !ok;
+    }
+    liq.addEventListener('input', function(){ var l = num(liq.value); if (l !== null && l >= 0 && l <= bruto) { com.value = fmt(Math.round((bruto - l) * 100) / 100); } atualizar(); });
+    com.addEventListener('input', function(){ var c = num(com.value); if (c !== null && c >= 0 && c <= bruto) { liq.value = fmt(Math.round((bruto - c) * 100) / 100); } atualizar(); });
+    atualizar();
+  });
+})();
+</script>
 <?= $this->endSection() ?>
