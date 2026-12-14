@@ -121,11 +121,12 @@ class PagamentoModel extends Model
 
     private function filtrarPeriodo($builder, ?string $ini, ?string $fim): void
     {
+        // Expressão sem escape, mas a data sempre entre aspas (escape do valor)
         if ($ini !== null) {
-            $builder->where(self::DATA_PAG . ' >=', $ini . ' 00:00:00', false);
+            $builder->where(self::DATA_PAG . ' >= ' . $this->db->escape($ini . ' 00:00:00'), null, false);
         }
         if ($fim !== null) {
-            $builder->where(self::DATA_PAG . ' <=', $fim . ' 23:59:59', false);
+            $builder->where(self::DATA_PAG . ' <= ' . $this->db->escape($fim . ' 23:59:59'), null, false);
         }
     }
 
