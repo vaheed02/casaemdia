@@ -28,7 +28,7 @@
           <span class="pag-espera-ponto"></span>
           Aguardando o pagamento — esta página confirma sozinha.
         </p>
-        <p class="hint" style="text-align:center">Válido até <b id="pixExpira" data-expira="<?= esc((string) strtotime($pix['expira_em'])) ?>"><?= esc(date('H:i', strtotime($pix['expira_em']))) ?></b>.</p>
+        <p class="hint" style="text-align:center">Válido até <b id="pixExpira" data-expira="<?= esc((string) strtotime($pix['expira_em'])) ?>"><?= esc(date(date('Y-m-d', strtotime($pix['expira_em'])) === date('Y-m-d') ? 'H:i' : 'd/m \à\s H:i', strtotime($pix['expira_em']))) ?></b>.</p>
       </div>
 
       <div id="pixPago" class="pix-pago" hidden>
