@@ -12,7 +12,7 @@ class UsuarioModel extends Model
     protected $useTimestamps = true;
     protected $allowedFields = [
         'nome', 'email', 'senha', 'telefone', 'role', 'ativo',
-        'reset_token', 'token_expira',
+        'reset_token', 'token_expira', 'cpf_cnpj', 'asaas_customer_id',
     ];
 
     public function findAtivoByEmail(string $email): ?array

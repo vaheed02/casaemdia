@@ -2,7 +2,9 @@
 
 namespace App\Controllers;
 
+use App\Libraries\Payments\AsaasGateway;
 use App\Libraries\Payments\MockGateway;
+use App\Libraries\PixChave;
 use CodeIgniter\HTTP\ResponseInterface;
 use App\Libraries\Payments\PaymentGatewayFactory;
 use App\Models\AgendamentoModel;
@@ -30,6 +32,13 @@ class PaymentController extends BaseController
 
         $pagModel = model(PagamentoModel::class);
         $pag      = $pagModel->doAgendamento($agendamentoId);
+
+        // Pagamento ainda não iniciado em outro meio: passa a usar o meio ativo (ex.: Mercado Pago → Asaas)
+        $ativo = PaymentGatewayFactory::driverAtivo();
+        if ($pag !== null && $pag['status'] === 'pendente' && $ativo !== 'mock' && ($pag['gateway'] ?? '') !== $ativo
+            && empty($pag['mp_payment_id']) && empty($pag['gateway_ref'])) {
+            $pag = null;
+        }
 
         if ($pag === null) {
             // Cria cobrança se o agendamento ficou sem pagamento
@@ -64,12 +73,16 @@ class PaymentController extends BaseController
                 ->with('error', 'Link de pagamento indisponível no momento. Tente novamente em alguns minutos.');
         }
 
-        // Mercado Pago: cliente escolhe Pix (QR na própria página) ou cartão/outros (Checkout do MP)
+        // Cliente escolhe Pix (QR na própria página) ou cartão/outros (página do Mercado Pago ou do Asaas)
+        $cliente = model(UsuarioModel::class)->find((int) $ag['cliente_id']);
+
         return $this->renderPage('pages/pagamentos/escolher', [
             'title'      => 'Pagar agendamento #' . $agendamentoId,
             'activePage' => 'meus-agendamentos',
             'ag'         => $ag,
             'pagamento'  => $pag,
+            'gateway'    => (string) $pag['gateway'],
+            'cpfSalvo'   => (string) ($cliente['cpf_cnpj'] ?? ''),
         ]);
     }
 
@@ -86,7 +99,7 @@ class PaymentController extends BaseController
             return redirect()->to(base_url('dashboard'))->with('error', 'Acesso negado.');
         }
         $pag = model(PagamentoModel::class)->doAgendamento($agendamentoId);
-        if ($pag === null || ($pag['gateway'] ?? '') !== 'mercadopago') {
+        if ($pag === null || ! in_array($pag['gateway'] ?? '', ['mercadopago', 'asaas'], true)) {
             return redirect()->to(base_url('pagamentos/checkout/' . $agendamentoId));
         }
         if (in_array($pag['status'], ['autorizado', 'capturado'], true)) {
@@ -106,19 +119,26 @@ class PaymentController extends BaseController
         if (! is_array($r)) {
             return $r;
         }
-        [$ag] = $r;
+        [$ag, $pag] = $r;
 
         try {
             $cliente = model(UsuarioModel::class)->find((int) $ag['cliente_id']);
-            $gw      = PaymentGatewayFactory::make();
-            if (! $gw instanceof \App\Libraries\Payments\MercadoPagoGateway) {
+            $gw      = PaymentGatewayFactory::paraPagamento($pag);
+            if ($gw instanceof AsaasGateway) {
+                [$doc, $erro] = $this->documentoDoPagador($cliente);
+                if ($erro !== null) {
+                    return redirect()->to(base_url('pagamentos/checkout/' . $agendamentoId))->withInput()->with('error', $erro);
+                }
+                $gw->criarPix($agendamentoId, (int) $ag['cliente_id'], $doc);
+            } elseif ($gw instanceof \App\Libraries\Payments\MercadoPagoGateway) {
+                $gw->criarPix(
+                    $agendamentoId,
+                    $cliente['email'] ?? null,
+                    config('Servicos')->label((string) $ag['tipo_servico']) . ' — Agendamento #' . $agendamentoId
+                );
+            } else {
                 throw new RuntimeException('Pix indisponível.');
             }
-            $gw->criarPix(
-                $agendamentoId,
-                $cliente['email'] ?? null,
-                config('Servicos')->label((string) $ag['tipo_servico']) . ' — Agendamento #' . $agendamentoId
-            );
         } catch (RuntimeException $e) {
             log_message('error', 'Pix: {msg}', ['msg' => $e->getMessage()]);
 
@@ -164,6 +184,24 @@ class PaymentController extends BaseController
             return $r;
         }
         [$ag, $pag] = $r;
+
+        if (($pag['gateway'] ?? '') === 'asaas') {
+            $cliente = model(UsuarioModel::class)->find((int) $ag['cliente_id']);
+            [$doc, $erro] = $this->documentoDoPagador($cliente);
+            if ($erro !== null) {
+                return redirect()->to(base_url('pagamentos/checkout/' . $agendamentoId))->withInput()->with('error', $erro);
+            }
+            try {
+                $gw = PaymentGatewayFactory::paraPagamento($pag);
+
+                return redirect()->to($gw->urlFatura($agendamentoId, (int) $ag['cliente_id'], $doc));
+            } catch (RuntimeException $e) {
+                log_message('error', 'Asaas fatura: {msg}', ['msg' => $e->getMessage()]);
+
+                return redirect()->to(base_url('pagamentos/checkout/' . $agendamentoId))
+                    ->with('error', 'Não foi possível abrir a página de pagamento agora. Tente o Pix ou aguarde alguns minutos.');
+            }
+        }
 
         try {
             if (empty($pag['checkout_url']) || $pag['status'] === 'falhou') {
@@ -232,7 +270,7 @@ class PaymentController extends BaseController
         if ($agId > 0) {
             try {
                 // Com ou sem payment_id: busca no MP por external_reference se precisar
-                PaymentGatewayFactory::make()->sincronizarPagamento(
+                PaymentGatewayFactory::paraPagamento(model(PagamentoModel::class)->doAgendamento($agId))->sincronizarPagamento(
                     $agId,
                     ($paymentId && $paymentId !== 'null') ? (string) $paymentId : null
                 );
@@ -271,13 +309,14 @@ class PaymentController extends BaseController
         }
 
         $pag = model(PagamentoModel::class)->doAgendamento($agendamentoId);
-        if ($pag !== null && ($pag['gateway'] ?? '') === 'mercadopago'
-            && in_array($pag['status'], ['pendente', 'falhou'], true)) {
+        if ($pag !== null && in_array($pag['gateway'] ?? '', ['mercadopago', 'asaas'], true)
+            && in_array($pag['status'], ['pendente', 'falhou'], true)
+            && (($pag['gateway'] ?? '') === 'mercadopago' || ! empty($pag['gateway_ref']))) {
             $chave = 'mp_status_' . $agendamentoId;
             if (cache($chave) === null) {
                 cache()->save($chave, 1, 8);
                 try {
-                    $pag = PaymentGatewayFactory::make()->sincronizarPagamento($agendamentoId) ?? $pag;
+                    $pag = PaymentGatewayFactory::paraPagamento($pag)->sincronizarPagamento($agendamentoId) ?? $pag;
                 } catch (\Throwable $e) {
                     log_message('error', 'MP status sync: {msg}', ['msg' => $e->getMessage()]);
                 }
@@ -313,7 +352,8 @@ class PaymentController extends BaseController
         }
 
         try {
-            $pag = PaymentGatewayFactory::make()->sincronizarPagamento($agendamentoId);
+            $pag = PaymentGatewayFactory::paraPagamento(model(PagamentoModel::class)->doAgendamento($agendamentoId))
+                ->sincronizarPagamento($agendamentoId);
             $st  = $pag['status'] ?? 'desconhecido';
 
             return redirect()->to(base_url('agendamentos/' . $agendamentoId))
@@ -322,6 +362,23 @@ class PaymentController extends BaseController
             return redirect()->to(base_url('agendamentos/' . $agendamentoId))
                 ->with('error', $e->getMessage());
         }
+    }
+
+    /**
+     * CPF/CNPJ do pagador: o informado no formulário ou o já salvo no cadastro. Retorna [documento, erro].
+     */
+    private function documentoDoPagador(?array $cliente): array
+    {
+        $doc = preg_replace('/\D/', '', (string) ($this->request->getPost('cpf_cnpj') ?? ''));
+        if ($doc === '') {
+            $doc = (string) ($cliente['cpf_cnpj'] ?? '');
+        }
+        if ($doc === '') {
+            return [null, 'Informe seu CPF para pagar.'];
+        }
+        [$ok, $erro] = PixChave::normalizar(strlen($doc) === 14 ? 'cnpj' : 'cpf', $doc);
+
+        return $erro !== null ? [null, str_replace(' da chave Pix', '', $erro)] : [$ok, null];
     }
 
     private function recriarCobranca(array $ag): array

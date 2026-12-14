@@ -91,4 +91,50 @@ class WebhookController extends BaseController
 
         return $this->response->setStatusCode(200)->setJSON(['ok' => true]);
     }
+
+    /**
+     * Notificações do Asaas (cobranças e transferências).
+     * Cadastrar no Asaas: https://seudominio/webhooks/asaas, com o token de asaas.webhookToken.
+     * O status é sempre reconsultado na API: o conteúdo do aviso só diz o que mudou.
+     */
+    public function asaas(): ResponseInterface
+    {
+        $token = (string) config(\Config\Asaas::class)->webhookToken;
+        if ($token !== '' && ! hash_equals($token, (string) $this->request->getHeaderLine('asaas-access-token'))) {
+            return $this->response->setStatusCode(401)->setJSON(['ok' => false]);
+        }
+
+        $payload = $this->request->getJSON(true);
+        $evento  = is_array($payload) ? (string) ($payload['event'] ?? '') : '';
+        if ($evento === '') {
+            return $this->response->setStatusCode(200)->setJSON(['ok' => true, 'empty' => true]);
+        }
+
+        try {
+            $gw = PaymentGatewayFactory::make('asaas');
+
+            if (str_starts_with($evento, 'PAYMENT_') && ! empty($payload['payment']['id'])) {
+                $agId = \App\Libraries\Payments\MercadoPagoGateway::agendamentoDaReferencia(
+                    (string) ($payload['payment']['externalReference'] ?? '')
+                );
+                if ($agId !== null) {
+                    $pag = model(PagamentoModel::class)->doAgendamento($agId);
+                    if ($pag !== null && ($pag['gateway'] ?? '') === 'asaas'
+                        && in_array((string) ($pag['gateway_ref'] ?? ''), ['', (string) $payload['payment']['id']], true)) {
+                        $gw->sincronizarPagamento($agId, (string) $payload['payment']['id']);
+                    }
+                }
+            } elseif (str_starts_with($evento, 'TRANSFER_') && ! empty($payload['transfer']['id'])) {
+                $pag = model(PagamentoModel::class)->where('payout_ref', (string) $payload['transfer']['id'])->first();
+                if ($pag !== null && $gw instanceof \App\Libraries\Payments\AsaasGateway) {
+                    $gw->sincronizarRepasse((int) $pag['id']);
+                }
+            }
+        } catch (\Throwable $e) {
+            log_message('error', 'Asaas Webhook {ev}: {msg}', ['ev' => $evento, 'msg' => $e->getMessage()]);
+            // 200 para o Asaas não pausar a fila de avisos; o status também é consultado pela tela
+        }
+
+        return $this->response->setStatusCode(200)->setJSON(['ok' => true]);
+    }
 }

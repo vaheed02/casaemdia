@@ -970,3 +970,9 @@ tr.search-row th{background:var(--surface);padding:7px 18px;border-bottom:1px so
 .pix-repasse code{font-size:13px;word-break:break-all}
 .pix-repasse .btn{height:30px;padding:0 10px;font-size:12px}
 .pix-repasse.sem{background:var(--red-bg);color:var(--red)}
+
+/* Asaas: CPF no pagamento e repasse enviado */
+.pag-cpf{margin-bottom:4px}
+.pag-cpf label small{color:var(--ink-500);font-weight:400}
+.repasse-status-pix{margin-top:8px;padding:10px 12px;border-radius:10px;background:var(--blue-bg,#eaf2fd);font-size:13px;line-height:1.5}
+.repasse-status-pix p{margin:6px 0 0}

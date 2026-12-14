@@ -28,7 +28,23 @@ class AdminController extends BaseController
         $this->exigeRole('admin');
         $mp = config(MercadoPago::class);
 
+        // Pix de repasse em andamento no Asaas: atualiza antes de mostrar (o webhook pode não ter chegado)
+        $emAndamento = model(PagamentoModel::class)->where('gateway', 'asaas')->where('payout_status', 'processando')
+            ->where('payout_ref IS NOT NULL', null, false)->findAll(10);
+        if ($emAndamento !== []) {
+            try {
+                $gw = PaymentGatewayFactory::make('asaas');
+                foreach ($emAndamento as $p) {
+                    $gw->sincronizarRepasse((int) $p['id']);
+                }
+            } catch (\Throwable $e) {
+                log_message('error', 'Asaas repasses: {msg}', ['msg' => $e->getMessage()]);
+            }
+        }
+        $gatewayAtivo = PaymentGatewayFactory::driverAtivo();
+
         return $this->renderPage('pages/admin/pagamentos', [
+            'gatewayAtivo' => $gatewayAtivo,
             'title'      => 'Pagamentos',
             'activePage' => 'admin-pagamentos',
             'lista'      => model(PagamentoModel::class)->listarComDetalhes(),
@@ -132,7 +148,7 @@ class AdminController extends BaseController
 
         $pagModel = model(PagamentoModel::class);
         $pag      = $pagModel->find($pagamentoId);
-        if ($pag === null || $pag['status'] !== 'capturado' || ($pag['payout_status'] ?? '') === 'pago') {
+        if ($pag === null || $pag['status'] !== 'capturado' || ! in_array($pag['payout_status'] ?? '', ['pendente', 'falhou'], true)) {
             return redirect()->back()->with('error', 'Só é possível repassar pagamentos capturados e com repasse pendente.');
         }
 
@@ -166,6 +182,10 @@ class AdminController extends BaseController
         $ref  = trim((string) $this->request->getPost('ref'));
         $ajustado = abs($liquido - (float) $pag['valor_liquido_prestador']) > 0.009;
 
+        if (($pag['gateway'] ?? '') === 'asaas') {
+            return $this->repassarPeloAsaas($pag, $liquido, $comissao);
+        }
+
         $db = \Config\Database::connect();
         $db->transStart();
 
@@ -181,7 +201,7 @@ class AdminController extends BaseController
         ]);
 
         try {
-            $ok = PaymentGatewayFactory::make()->registrarRepasse($pagamentoId, [
+            $ok = PaymentGatewayFactory::paraPagamento($pag)->registrarRepasse($pagamentoId, [
                 'nota' => $nota !== '' ? $nota : ($ajustado ? 'Valores ajustados pelo admin no repasse.' : null),
                 'ref'  => $ref !== '' ? $ref : null,
             ]);
@@ -214,6 +234,91 @@ class AdminController extends BaseController
         ));
     }
 
+    /**
+     * Asaas: grava os valores definidos pelo admin e envia o líquido por Pix à chave do prestador.
+     * A comissão é creditada quando o Asaas confirma a transferência.
+     */
+    private function repassarPeloAsaas(array $pag, float $liquido, float $comissao): mixed
+    {
+        $pagamentoId = (int) $pag['id'];
+        $bruto       = round((float) $pag['valor_bruto'], 2);
+        $prest = \Config\Database::connect()->table('agendamentos a')
+            ->select('pf.pix_tipo, pf.pix_chave, u.nome')
+            ->join('perfis_prestador pf', 'pf.usuario_id = a.prestador_id', 'left')
+            ->join('usuarios u', 'u.id = a.prestador_id', 'left')
+            ->where('a.id', (int) $pag['agendamento_id'])
+            ->get()->getRowArray();
+        if (empty($prest['pix_chave']) || empty($prest['pix_tipo'])) {
+            return redirect()->back()->with('error', 'O prestador ainda não cadastrou a chave Pix no perfil. Peça para ele cadastrar antes do repasse.');
+        }
+
+        model(PagamentoModel::class)->update($pagamentoId, [
+            'valor_liquido_prestador' => $liquido,
+            'valor_comissao'          => $comissao,
+            'repasse_admin_id'        => $this->usuarioId(),
+        ]);
+        model(\App\Models\AgendamentoModel::class)->update((int) $pag['agendamento_id'], [
+            'valor_prestador'     => $liquido,
+            'comissao_valor'      => $comissao,
+            'comissao_percentual' => $bruto > 0 ? round($comissao / $bruto * 100, 2) : 0,
+        ]);
+
+        try {
+            $gw = PaymentGatewayFactory::make('asaas');
+            if (! $gw instanceof \App\Libraries\Payments\AsaasGateway) {
+                throw new RuntimeException('Asaas indisponível.');
+            }
+            $r = $gw->transferirPix(
+                $pagamentoId,
+                (string) $prest['pix_tipo'],
+                (string) $prest['pix_chave'],
+                $liquido,
+                'Repasse Casa em Dia - agendamento #' . $pag['agendamento_id']
+            );
+        } catch (RuntimeException $e) {
+            log_message('error', 'Repasse Asaas #{id}: {msg}', ['id' => $pagamentoId, 'msg' => $e->getMessage()]);
+
+            return redirect()->to(base_url('admin/pagamentos'))->with('error', $e->getMessage());
+        }
+
+        $valor = 'R$ ' . number_format($liquido, 2, ',', '.');
+        if (($r['payout_status'] ?? '') === 'pago') {
+            return redirect()->to(base_url('admin/pagamentos'))->with('success', sprintf(
+                'Pix de %s enviado a %s. Comissão de R$ %s creditada à plataforma.',
+                $valor, $prest['nome'], number_format($comissao, 2, ',', '.')
+            ));
+        }
+
+        return redirect()->to(base_url('admin/pagamentos'))->with('success', sprintf(
+            'Pix de %s para %s enviado ao Asaas. %s',
+            $valor, $prest['nome'], (string) ($r['payout_nota'] ?? '')
+        ));
+    }
+
+    /**
+     * Atualiza o status do Pix de repasse enviado pelo Asaas.
+     */
+    public function repasseStatus(int $pagamentoId): mixed
+    {
+        $this->exigeRole('admin');
+        $pag = model(PagamentoModel::class)->find($pagamentoId);
+        if ($pag === null || ($pag['gateway'] ?? '') !== 'asaas') {
+            return redirect()->back()->with('error', 'Pagamento não encontrado.');
+        }
+
+        try {
+            $gw = PaymentGatewayFactory::make('asaas');
+            $r  = $gw instanceof \App\Libraries\Payments\AsaasGateway ? $gw->sincronizarRepasse($pagamentoId) : $pag;
+        } catch (RuntimeException $e) {
+            return redirect()->back()->with('error', $e->getMessage());
+        }
+
+        return redirect()->to(base_url('admin/pagamentos'))->with(
+            ($r['payout_status'] ?? '') === 'falhou' ? 'error' : 'success',
+            'Repasse #' . $pagamentoId . ': ' . ($r['payout_nota'] ?? 'sem novidades.')
+        );
+    }
+
     public function sincronizar(int $pagamentoId): mixed
     {
         $this->exigeRole('admin');
@@ -223,7 +328,7 @@ class AdminController extends BaseController
         }
 
         try {
-            $updated = PaymentGatewayFactory::make()->sincronizarPagamento(
+            $updated = PaymentGatewayFactory::paraPagamento($pag)->sincronizarPagamento(
                 (int) $pag['agendamento_id'],
                 $pag['mp_payment_id'] ?: null
             );
@@ -232,7 +337,7 @@ class AdminController extends BaseController
 
             return redirect()->back()->with(
                 'success',
-                'Sincronizado com o Mercado Pago (sem precisar de webhook). Status: ' . $st
+                'Sincronizado com ' . (($pag['gateway'] ?? '') === 'asaas' ? 'o Asaas' : 'o Mercado Pago') . '. Status: ' . $st
                 . ($mp !== '' ? ' · MP ' . $mp : '')
                 . (! empty($updated['mp_payment_id']) ? ' · pay ' . $updated['mp_payment_id'] : '')
             );

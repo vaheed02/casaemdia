@@ -18,7 +18,9 @@ $tagPag = static function (string $s): string {
     <div class="t">
       <h2>Pagamentos & repasses</h2>
       <p>
-        <?php if (! empty($mpOk)): ?>
+        <?php if (($gatewayAtivo ?? '') === 'asaas'): ?>
+          Asaas <span class="tag green">ativo</span> — cobranças e Pix de repasse pelo Asaas
+        <?php elseif (! empty($mpOk)): ?>
           Mercado Pago <span class="tag green">configurado</span>
         <?php else: ?>
           <span class="tag gold">Mercado Pago não configurado</span> — pagamentos indisponíveis
@@ -50,12 +52,16 @@ $tagPag = static function (string $s): string {
     <div class="panel-body" style="font-size:13px;line-height:1.55;color:var(--ink-700)">
       <strong>Como funciona:</strong>
       <ol style="margin:8px 0 0 18px">
-        <li>Cliente paga (Pix ou cartão) → o valor inteiro entra na conta Mercado Pago da plataforma.</li>
+        <li>Cliente paga (Pix ou cartão) → o valor inteiro entra na conta <?= ($gatewayAtivo ?? '') === 'asaas' ? 'Asaas' : 'Mercado Pago' ?> da plataforma.</li>
         <li>Prestador aceita → inicia → conclui.</li>
         <li>Cliente confirma o serviço <strong>ou</strong> o admin clica em <strong>Liberar repasse</strong> → entra na <strong>fila de repasses</strong>.</li>
+        <?php if (($gatewayAtivo ?? '') === 'asaas'): ?>
+        <li>Admin confere os valores e clica em <strong>Enviar Pix</strong> → o Asaas envia o líquido para a chave Pix do prestador e a comissão fica no saldo da plataforma (creditada quando o Asaas confirma o Pix).</li>
+        <?php else: ?>
         <li>Admin transfere o líquido ao prestador (Pix) e clica em <strong>Marcar repassado</strong> → a comissão é creditada à plataforma.</li>
+        <?php endif; ?>
       </ol>
-      <p class="hint" style="margin-top:10px">Os totais de comissão, taxas do Mercado Pago e o saldo de cada um estão em <a href="<?= base_url('admin/comissoes') ?>">Comissões e financeiro</a>.</p>
+      <p class="hint" style="margin-top:10px">Os totais de comissão, taxas do meio de pagamento e o saldo de cada um estão em <a href="<?= base_url('admin/comissoes') ?>">Comissões e financeiro</a>.</p>
     </div>
   </div>
 
@@ -113,8 +119,32 @@ $tagPag = static function (string $s): string {
     <div class="panel-head"><h3>Fila de repasses</h3></div>
     <div class="panel-body repasse-lista">
       <?php foreach ($aRepassar as $p): ?>
+        <?php $asaas = ($p['gateway'] ?? '') === 'asaas'; ?>
+        <?php if ($asaas && ($p['payout_status'] ?? '') === 'processando'): ?>
+        <form method="post" action="<?= base_url('admin/pagamentos/' . $p['id'] . '/repasse-status') ?>" class="repasse-card repasse-enviado">
+          <?= csrf_field() ?>
+          <div class="repasse-topo">
+            <div>
+              <b><?= esc($p['prestador_nome']) ?></b>
+              <small>Pag. #<?= (int) $p['id'] ?> · <a href="<?= base_url('agendamentos/' . $p['agendamento_id']) ?>">agend. #<?= (int) $p['agendamento_id'] ?></a> · cliente <?= esc($p['cliente_nome']) ?></small>
+            </div>
+            <div class="repasse-bruto">Pago pelo cliente<strong><?= $fmt($p['valor_bruto']) ?></strong></div>
+          </div>
+          <div class="repasse-status-pix">
+            <span class="tag blue">Pix enviado</span>
+            Líquido <b><?= $fmt($p['valor_liquido_prestador']) ?></b> · comissão <b><?= $fmt($p['valor_comissao']) ?></b>
+            <p><?= esc($p['payout_nota'] ?? 'Pix em processamento no Asaas.') ?></p>
+          </div>
+          <div class="repasse-rodape">
+            <span class="hint">Se o Asaas pedir aprovação, aprove o Pix no app ou no site do Asaas.</span>
+            <button class="btn btn-ghost" type="submit">Atualizar status</button>
+          </div>
+        </form>
+        <?php continue; endif; ?>
         <form method="post" action="<?= base_url('admin/pagamentos/' . $p['id'] . '/repassar') ?>" class="repasse-card" data-bruto="<?= esc(number_format((float) $p['valor_bruto'], 2, '.', '')) ?>"
-          onsubmit="return confirm('Confirma que transferiu o líquido ao prestador? A comissão será creditada à plataforma.');">
+          onsubmit="return confirm(<?= esc(json_encode($asaas
+            ? 'Enviar o líquido por Pix para a chave do prestador pelo Asaas? O dinheiro sai da conta Asaas da plataforma.'
+            : 'Confirma que transferiu o líquido ao prestador? A comissão será creditada à plataforma.'), 'attr') ?>);">
           <?= csrf_field() ?>
           <div class="repasse-topo">
             <div>
@@ -132,6 +162,9 @@ $tagPag = static function (string $s): string {
           <?php else: ?>
             <div class="pix-repasse sem">O prestador ainda não cadastrou a chave Pix no perfil.</div>
           <?php endif; ?>
+          <?php if (($p['payout_status'] ?? '') === 'falhou'): ?>
+            <div class="pix-repasse sem"><?= esc($p['payout_nota'] ?: 'O último Pix falhou.') ?> Confira a chave e tente de novo.</div>
+          <?php endif; ?>
           <div class="repasse-campos">
             <label>Líquido p/ prestador (R$)
               <input class="input money" name="liquido" inputmode="decimal" required data-campo="liquido"
@@ -141,24 +174,32 @@ $tagPag = static function (string $s): string {
               <input class="input money" name="comissao" inputmode="decimal" required data-campo="comissao"
                 value="<?= esc(number_format((float) $p['valor_comissao'], 2, ',', '')) ?>">
             </label>
+            <?php if (! $asaas): ?>
             <label>Ref. transferência
               <input class="input" name="ref" placeholder="ex.: ID da transação Pix">
             </label>
             <label>Nota
               <input class="input" name="nota" placeholder="opcional">
             </label>
+            <?php endif; ?>
           </div>
           <div class="repasse-rodape">
             <span class="repasse-pct" data-pct></span>
-            <button class="btn btn-green" type="submit">Marcar repassado</button>
+            <button class="btn btn-green" type="submit"<?= $asaas && empty($p['pix_chave']) ? ' disabled' : '' ?>><?= $asaas ? 'Enviar Pix e marcar repassado' : 'Marcar repassado' ?></button>
           </div>
         </form>
       <?php endforeach; ?>
     </div>
     <div class="panel-body hint">
+      <?php if (($gatewayAtivo ?? '') === 'asaas'): ?>
+      O valor pago pelo cliente está na conta Asaas da plataforma. Ajuste o líquido ou a comissão se precisar
+      (um recalcula o outro). Ao enviar, o Asaas transfere o <b>líquido</b> por Pix para a chave do prestador
+      e a <b>comissão</b> fica no saldo da plataforma (veja em Comissões).
+      <?php else: ?>
       O valor pago pelo cliente está na conta Mercado Pago da plataforma. Ajuste o líquido ou a comissão se precisar
       (um recalcula o outro). Ao marcar como repassado, o <b>líquido</b> fica registrado como pago ao prestador
       e a <b>comissão</b> é creditada à plataforma (veja em Comissões).
+      <?php endif; ?>
     </div>
   </div>
   <?php endif; ?>
@@ -205,7 +246,7 @@ $tagPag = static function (string $s): string {
               </td>
               <td><span class="tag <?= ($p['payout_status'] ?? '') === 'pago' ? 'green' : (($p['payout_status'] ?? '') === 'pendente' ? 'gold' : 'gray') ?>"><?= esc($p['payout_status'] ?? '—') ?></span></td>
               <td class="btn-row">
-                <?php if (($p['gateway'] ?? '') === 'mercadopago'): ?>
+                <?php if (in_array($p['gateway'] ?? '', ['mercadopago', 'asaas'], true)): ?>
                   <form method="post" action="<?= base_url('admin/pagamentos/' . $p['id'] . '/sincronizar') ?>">
                     <?= csrf_field() ?>
                     <button class="btn btn-ghost" type="submit" style="height:34px;padding:0 10px;font-size:12px">Sync</button>

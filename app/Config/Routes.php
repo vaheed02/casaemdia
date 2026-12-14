@@ -20,6 +20,7 @@ $routes->get('logout', 'AuthController::logout');
 // Webhooks públicos (Mercado Pago)
 $routes->post('webhooks/mercadopago', 'WebhookController::mercadopago');
 $routes->get('webhooks/mercadopago', 'WebhookController::mercadopago');
+$routes->post('webhooks/asaas', 'WebhookController::asaas');
 
 // Retorno do checkout (cliente autenticado ou não — preferir logado)
 $routes->get('pagamentos/retorno', 'PaymentController::retorno');
@@ -85,6 +86,7 @@ $routes->group('', ['filter' => 'auth'], static function ($routes) {
     $routes->post('pagamentos/pix/(:num)', 'PaymentController::gerarPix/$1');
     $routes->get('pagamentos/pix/(:num)', 'PaymentController::pix/$1');
     $routes->get('pagamentos/cartao/(:num)', 'PaymentController::cartao/$1');
+    $routes->post('pagamentos/cartao/(:num)', 'PaymentController::cartao/$1');
     $routes->post('pagamentos/mock/(:num)/confirmar', 'PaymentController::confirmarMock/$1');
     $routes->post('pagamentos/(:num)/sincronizar', 'PaymentController::sincronizar/$1');
     $routes->get('pagamentos/(:num)/status', 'PaymentController::status/$1');
@@ -123,6 +125,7 @@ $routes->group('', ['filter' => 'auth'], static function ($routes) {
     $routes->get('admin/comissoes', 'AdminController::comissoes');
     $routes->post('admin/comissoes', 'AdminController::salvarComissao');
     $routes->post('admin/pagamentos/(:num)/repassar', 'AdminController::repassar/$1');
+    $routes->post('admin/pagamentos/(:num)/repasse-status', 'AdminController::repasseStatus/$1');
     $routes->post('admin/pagamentos/(:num)/sincronizar', 'AdminController::sincronizar/$1');
     $routes->post('admin/pagamentos/(:num)/liberar', 'AdminController::liberar/$1');
 });
