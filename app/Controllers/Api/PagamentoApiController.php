@@ -49,7 +49,7 @@ class PagamentoApiController extends BaseApiController
         }
 
         // Mock: confirma sob demanda se pedir
-        if (($pag['gateway'] ?? '') === 'mock' && $this->request->getGet('confirm') === '1') {
+        if (($pag['gateway'] ?? '') === 'mock' && $this->request->getGet('confirm') === '1' && ENVIRONMENT !== 'production') {
             $gw = PaymentGatewayFactory::make('mock');
             if ($gw instanceof MockGateway) {
                 $pag = $gw->confirmarPagamentoMock($agendamentoId);
@@ -72,7 +72,6 @@ class PagamentoApiController extends BaseApiController
                     'liquido'            => (float) $ag['valor_prestador'],
                     'descricao'          => 'Agendamento #' . $agendamentoId,
                     'payer_email'        => $cliente['email'] ?? null,
-                    'external_reference' => 'agendamento-' . $agendamentoId,
                 ]);
             } catch (RuntimeException $e) {
                 return $this->jsonError($e->getMessage(), 400);

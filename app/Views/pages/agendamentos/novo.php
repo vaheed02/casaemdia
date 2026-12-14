@@ -66,6 +66,7 @@ $duracaoDefault = isset($tiposCfg[$tipo]['duracao_padrao']) ? $tiposCfg[$tipo]['
                 </option>
               <?php endforeach; ?>
             </select>
+            <p class="hint" id="tipoAviso"></p>
           </div>
 
           <div class="field">
@@ -101,14 +102,6 @@ $duracaoDefault = isset($tiposCfg[$tipo]['duracao_padrao']) ? $tiposCfg[$tipo]['
           <textarea class="input" name="observacoes_cliente" rows="3" placeholder="Ex.: acesso, materiais, preferências…"><?= esc(old('observacoes_cliente') ?? '') ?></textarea>
         </div>
 
-        <div class="field">
-          <label>Valor a pagar (R$) — opcional</label>
-          <input class="input" type="number" name="valor_total" id="valorTotalInput" inputmode="decimal" min="1" step="0.01"
-                 placeholder="Deixe vazio para usar o preço do prestador"
-                 value="<?= esc(old('valor_total') ?? '') ?>">
-          <p class="hint">Para teste use <strong>5.00</strong>. Comissão da plataforma: <?= (float) $comissaoPct ?>%.</p>
-        </div>
-
         <div class="panel value-summary">
           <div class="value-summary-row">
             <div>
@@ -125,7 +118,7 @@ $duracaoDefault = isset($tiposCfg[$tipo]['duracao_padrao']) ? $tiposCfg[$tipo]['
             </div>
           </div>
           <p class="hint" style="margin-top:10px">
-            Ao confirmar você será levado ao <strong>pagamento</strong> (Mercado Pago ou checkout de teste).
+            Ao confirmar você será levado ao <strong>pagamento</strong> pelo Mercado Pago.
             O valor fica <strong>retido na plataforma</strong> até o serviço ser confirmado; a comissão fica com o app e o líquido é repassado ao prestador pelo admin.
           </p>
         </div>
@@ -209,8 +202,38 @@ $duracaoDefault = isset($tiposCfg[$tipo]['duracao_padrao']) ? $tiposCfg[$tipo]['
   if (duracao) {
     duracao.addEventListener('input', () => { duracao.dataset.userEdited = '1'; });
   }
-  prest.addEventListener('change', recalc);
-  recalc();
+  // Tipos de serviço: só os que o prestador escolhido atende (com preço definido).
+  // Reconstrói as opções a partir da lista completa (esconder <option> não funciona no iPhone).
+  const todosTipos = Array.from(tipo.options).map(o => o.cloneNode(true));
+  const tipoAviso = document.getElementById('tipoAviso');
+  function filtrarTipos(){
+    const opt = prest.options[prest.selectedIndex];
+    const atual = tipo.value;
+    let permitidos = null;
+    if (opt && opt.value) {
+      const map = pricesOf(opt);
+      const csv = (opt.dataset.tipos || '').split(',').map(t => t.trim()).filter(Boolean);
+      permitidos = csv.filter(t => parseFloat(map[t] || 0) > 0);
+    }
+    tipo.innerHTML = '';
+    todosTipos.forEach(o => {
+      if (permitidos === null || permitidos.includes(o.value)) tipo.appendChild(o.cloneNode(true));
+    });
+    if (tipo.options.length === 0) {
+      const vazio = document.createElement('option');
+      vazio.value = ''; vazio.textContent = 'Prestador sem serviços com preço';
+      tipo.appendChild(vazio);
+    }
+    tipo.value = Array.from(tipo.options).some(o => o.value === atual) ? atual : tipo.options[0].value;
+    if (tipoAviso) {
+      tipoAviso.textContent = permitidos === null ? '' :
+        (permitidos.length === 1 ? 'Este prestador atende apenas este serviço.' : 'Serviços atendidos por este prestador.');
+    }
+    tipo.dispatchEvent(new Event('change'));
+  }
+
+  prest.addEventListener('change', filtrarTipos);
+  filtrarTipos();
 })();
 </script>
 <?= $this->endSection() ?>

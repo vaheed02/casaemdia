@@ -109,6 +109,21 @@ jobs:
             echo "::error::Impressão digital do servidor não confere com a do hPanel"; exit 1
           fi
 
+      - name: Testar conexão SSH
+        env:
+          HOST: ${{ secrets.HOSTINGER_SSH_HOST }}
+          PORT: ${{ secrets.HOSTINGER_SSH_PORT }}
+          USER_SSH: ${{ secrets.HOSTINGER_SSH_USER }}
+        run: |
+          if ssh -i ~/.ssh/deploy_key -p "$PORT" -o BatchMode=yes -o ConnectTimeout=20 -o StrictHostKeyChecking=yes \
+               "$USER_SSH@$HOST" 'echo "conectado: $(whoami | cut -c1-2)***"'; then
+            exit 0
+          fi
+          echo "::error::Falha no SSH. Detalhes da negociação:"
+          ssh -v -i ~/.ssh/deploy_key -p "$PORT" -o BatchMode=yes -o ConnectTimeout=20 -o StrictHostKeyChecking=yes \
+            "$USER_SSH@$HOST" true 2>&1 | grep -E "Authenticat|Offering|Server accepts|denied|closed|refused|Exit status|disconnect|banner|Connection" | head -25
+          exit 1
+
       - name: Enviar e instalar no servidor
         env:
           HOST: ${{ secrets.HOSTINGER_SSH_HOST }}
@@ -213,6 +228,15 @@ jobs:
           cd "$DIR"
           php spark migrate --all
           php spark migrate:status | tail -n 15
+
+          # Relatório (somente leitura): contas por perfil e contas de demonstração
+          echo "Usuários por perfil:"; q "SELECT role, COUNT(*) FROM usuarios GROUP BY role"
+          DEMO=$(q "SELECT COUNT(*) FROM usuarios WHERE email LIKE '%@demo.com'")
+          if [ "$DEMO" != "0" ]; then
+            echo "::warning::Há $DEMO conta(s) de demonstração (@demo.com) no banco de produção"
+          else
+            echo "Nenhuma conta de demonstração no banco."
+          fi
           REMOTO
 
       - name: Testar o site

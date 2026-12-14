@@ -106,7 +106,7 @@ class AuthController extends BaseController
 
             return redirect()->back()->withInput()->with(
                 'error',
-                'Não foi possível concluir o cadastro. Verifique a conexão com o banco (usuario/senha no .env) e se o schema.sql foi importado. Detalhe: ' . $e->getMessage()
+                'Não foi possível concluir o cadastro agora. Tente novamente em alguns minutos.'
             );
         }
     }
@@ -141,7 +141,7 @@ class AuthController extends BaseController
 
             return redirect()->back()->withInput()->with(
                 'error',
-                'Falha ao entrar. Confira o .env (MySQL) e se as tabelas existem. Detalhe: ' . $e->getMessage()
+                'Não foi possível entrar agora. Tente novamente em alguns minutos.'
             );
         }
     }

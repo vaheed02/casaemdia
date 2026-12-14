@@ -247,7 +247,7 @@
     <div class="lp-cta-band">
       <div>
         <h2>Pronto para agendar?</h2>
-        <p>Teste no celular: cadastro, solicitação, aceite do prestador e confirmação.</p>
+        <p>Cadastre-se, escolha o prestador e acompanhe tudo pelo celular — do pedido à confirmação do serviço.</p>
       </div>
       <div class="lp-cta-actions">
         <a class="lp-btn lp-btn-dark lp-btn-lg" href="<?= base_url('solicitar') ?>">Solicitar serviço</a>

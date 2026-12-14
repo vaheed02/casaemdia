@@ -18,11 +18,10 @@ $tagPag = static function (string $s): string {
     <div class="t">
       <h2>Pagamentos & repasses</h2>
       <p>
-        Gateway: <strong><?= esc($mpDriver ?? 'mock') ?></strong>
         <?php if (! empty($mpOk)): ?>
-          · Mercado Pago <span class="tag green">configurado</span>
+          Mercado Pago <span class="tag green">configurado</span>
         <?php else: ?>
-          · <span class="tag gold">mock / token ausente</span> — use .env para ativar MP
+          <span class="tag gold">Mercado Pago não configurado</span> — pagamentos indisponíveis
         <?php endif; ?>
       </p>
     </div>

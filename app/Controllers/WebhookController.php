@@ -77,12 +77,8 @@ class WebhookController extends BaseController
 
                 $pay = $client->getPayment($paymentId);
                 $ext = (string) ($pay['external_reference'] ?? '');
-                $agId = 0;
-                if (preg_match('/agendamento-(\d+)/', $ext, $m)) {
-                    $agId = (int) $m[1];
-                } elseif (! empty($pay['metadata']['agendamento_id'])) {
-                    $agId = (int) $pay['metadata']['agendamento_id'];
-                }
+                // Só aceita referências desta instalação (a conta MP é compartilhada com outros ambientes)
+                $agId = \App\Libraries\Payments\MercadoPagoGateway::agendamentoDaReferencia($ext) ?? 0;
 
                 if ($agId > 0) {
                     $gw->sincronizarPagamento($agId, $paymentId);

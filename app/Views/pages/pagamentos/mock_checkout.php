@@ -6,7 +6,7 @@
   <div class="page-title-row">
     <div class="t">
       <h2>Pagamento do agendamento #<?= (int) $ag['id'] ?></h2>
-      <p>Ambiente de teste (gateway mock) — simula o checkout do Mercado Pago</p>
+      <p>Ambiente de desenvolvimento — pagamento simulado (não aparece em produção)</p>
     </div>
   </div>
 
