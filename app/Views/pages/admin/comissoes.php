@@ -75,7 +75,7 @@ for ($i = 0; $i < 12; $i++) {
         <tbody>
           <?php foreach ($prestadores as $p): ?>
             <tr>
-              <td><?= esc($p['prestador_nome']) ?><?= $p['mp_email'] ? '<br><small style="color:var(--ink-500)">' . esc($p['mp_email']) . '</small>' : '' ?></td>
+              <td><?= esc($p['prestador_nome']) ?><br><small style="color:var(--ink-500)"><?= $p['pix_chave'] ? 'Pix ' . esc(\App\Libraries\PixChave::rotulo($p['pix_tipo'])) . ': ' . esc(\App\Libraries\PixChave::formatar($p['pix_tipo'], $p['pix_chave'])) : 'sem chave Pix' ?></small></td>
               <td><?= (int) $p['qtd'] ?></td>
               <td class="money"><?= $fmt($p['repassado']) ?></td>
               <td class="money"><?= (float) $p['a_repassar'] > 0 ? '<b>' . $fmt($p['a_repassar']) . '</b>' : $fmt(0) ?></td>

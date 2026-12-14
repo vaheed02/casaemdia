@@ -4,6 +4,7 @@ namespace App\Controllers;
 
 use App\Libraries\AgendamentoService;
 use App\Libraries\FotoPrestador;
+use App\Libraries\PixChave;
 use App\Models\AgendamentoModel;
 use App\Models\PagamentoModel;
 use App\Models\PerfilPrestadorModel;
@@ -78,6 +79,13 @@ class PrestadorController extends BaseController
                 }
             }
 
+            // Chave Pix: obrigatória, é para onde o admin envia o repasse (qualquer banco)
+            $pixTipo = (string) $this->request->getPost('pix_tipo');
+            [$pixChave, $erroPix] = PixChave::normalizar($pixTipo, (string) $this->request->getPost('pix_chave'));
+            if ($erroPix !== null) {
+                return redirect()->back()->withInput()->with('error', $erroPix);
+            }
+
             $money = static fn ($v) => (float) str_replace(',', '.', (string) $v);
 
             $data = [
@@ -91,7 +99,8 @@ class PrestadorController extends BaseController
                 'valor_hidraulico' => $money($this->request->getPost('valor_hidraulico')),
                 'cidade'           => trim((string) $this->request->getPost('cidade')),
                 'bairro'           => trim((string) $this->request->getPost('bairro')),
-                'mp_email'         => strtolower(trim((string) $this->request->getPost('mp_email'))),
+                'pix_tipo'         => $pixTipo,
+                'pix_chave'        => $pixChave,
                 'disponivel'       => $this->request->getPost('disponivel') ? 1 : 0,
             ];
 

@@ -74,12 +74,34 @@
             <label>Bairro</label>
             <input class="input" name="bairro" value="<?= esc($perfil['bairro'] ?? '') ?>">
           </div>
-          <div class="field">
-            <label>E-mail Mercado Pago (repasse)</label>
-            <input class="input" type="email" name="mp_email" placeholder="conta@mercado-pago..." value="<?= esc($perfil['mp_email'] ?? '') ?>">
-            <p class="hint">Usado pelo admin para identificar a conta de recebimento do líquido.</p>
-          </div>
         </div>
+
+        <?php
+          $pixTipoAtual  = old('pix_tipo', $perfil['pix_tipo'] ?? '');
+          $pixChaveAtual = old('pix_chave', \App\Libraries\PixChave::formatar($perfil['pix_tipo'] ?? null, $perfil['pix_chave'] ?? null));
+        ?>
+        <fieldset class="pix-perfil">
+          <legend>Chave Pix para receber os repasses *</legend>
+          <?php if (empty($perfil['pix_chave'])): ?>
+            <div class="alert-foto" style="margin:0 0 10px"><b>Falta sua chave Pix.</b> Sem ela a plataforma não tem para onde enviar seus pagamentos.</div>
+          <?php endif; ?>
+          <div class="grid-2">
+            <div class="field" style="margin:0">
+              <label for="pixTipo">Tipo de chave</label>
+              <select class="input" id="pixTipo" name="pix_tipo" required>
+                <option value="">Selecione…</option>
+                <?php foreach (\App\Libraries\PixChave::TIPOS as $k => $rot): ?>
+                  <option value="<?= $k ?>" <?= $pixTipoAtual === $k ? 'selected' : '' ?>><?= $rot ?></option>
+                <?php endforeach; ?>
+              </select>
+            </div>
+            <div class="field" style="margin:0">
+              <label for="pixChave">Chave</label>
+              <input class="input" id="pixChave" name="pix_chave" required autocomplete="off" maxlength="120" value="<?= esc($pixChaveAtual) ?>">
+            </div>
+          </div>
+          <p class="hint">Pode ser de qualquer banco. A chave só aparece para a administração da plataforma.</p>
+        </fieldset>
 
         <label class="check-inline">
           <input type="checkbox" name="disponivel" value="1" <?= ! isset($perfil['disponivel']) || $perfil['disponivel'] ? 'checked' : '' ?>>
