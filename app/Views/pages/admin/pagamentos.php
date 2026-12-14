@@ -30,33 +30,32 @@ $tagPag = static function (string $s): string {
   <div class="stats">
     <div class="stat" style="--accent:var(--imbel-navy);--accent-bg:#e8eef5">
       <div class="num"><?= $fmt($totais['retido_aguardando_servico'] ?? 0) ?></div>
-      <div class="lbl">Retido (serviço em andamento)</div>
-    </div>
-    <div class="stat" style="--accent:var(--imbel-emerald);--accent-bg:#ecfdf5">
-      <div class="num"><?= $fmt($totais['comissao'] ?? 0) ?></div>
-      <div class="lbl">Comissão da plataforma (serviços pagos)</div>
+      <div class="lbl">Pago, serviço em andamento</div>
     </div>
     <div class="stat" style="--accent:var(--amber);--accent-bg:var(--amber-bg)">
       <div class="num"><?= $fmt($totais['a_repassar'] ?? 0) ?></div>
-      <div class="lbl">A repassar prestadores</div>
+      <div class="lbl">A repassar aos prestadores (<?= (int) ($totais['qtd_a_repassar'] ?? 0) ?>)</div>
     </div>
     <div class="stat" style="--accent:var(--teal);--accent-bg:var(--teal-bg)">
       <div class="num"><?= $fmt($totais['repassado'] ?? 0) ?></div>
-      <div class="lbl">Já repassado</div>
+      <div class="lbl">Já repassado aos prestadores</div>
     </div>
+    <a class="stat" href="<?= base_url('admin/comissoes?mes=todos') ?>" style="--accent:var(--imbel-emerald);--accent-bg:#ecfdf5;text-decoration:none;color:inherit">
+      <div class="num"><?= $fmt($totais['comissao_creditada'] ?? 0) ?></div>
+      <div class="lbl">Comissão creditada · ver financeiro →</div>
+    </a>
   </div>
 
   <div class="panel" style="margin-bottom:16px;border-color:var(--amber)">
     <div class="panel-body" style="font-size:13px;line-height:1.55;color:var(--ink-700)">
-      <strong>Como funciona (sem depender de webhook):</strong>
+      <strong>Como funciona:</strong>
       <ol style="margin:8px 0 0 18px">
-        <li>Cliente paga → valor <em>autorizado/retido</em> na conta MP da plataforma.</li>
+        <li>Cliente paga (Pix ou cartão) → o valor inteiro entra na conta Mercado Pago da plataforma.</li>
         <li>Prestador aceita → inicia → conclui.</li>
-        <li>Cliente confirma o serviço <strong>ou</strong> o admin clica em <strong>Liberar repasse</strong>.</li>
-        <li>Só então o pagamento fica <code>capturado</code> e entra na <strong>fila de repasses</strong>.</li>
-        <li>Admin marca <strong>Repassado</strong> após transferir o líquido (PIX) ao prestador.</li>
+        <li>Cliente confirma o serviço <strong>ou</strong> o admin clica em <strong>Liberar repasse</strong> → entra na <strong>fila de repasses</strong>.</li>
+        <li>Admin transfere o líquido ao prestador (Pix) e clica em <strong>Marcar repassado</strong> → a comissão é creditada à plataforma.</li>
       </ol>
-      <p class="hint" style="margin-top:10px">Webhook do MP é opcional. O botão <strong>Sync</strong> consulta a API do Mercado Pago por <code>external_reference</code>.</p>
+      <p class="hint" style="margin-top:10px">Os totais de comissão, taxas do Mercado Pago e o saldo de cada um estão em <a href="<?= base_url('admin/comissoes') ?>">Comissões e financeiro</a>.</p>
     </div>
   </div>
 

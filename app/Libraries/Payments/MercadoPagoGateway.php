@@ -166,6 +166,24 @@ class MercadoPagoGateway implements PaymentGatewayInterface
     }
 
     /**
+     * Taxa cobrada pelo Mercado Pago num pagamento (fee_details ou bruto − líquido recebido).
+     */
+    public static function taxaDoPagamento(array $pay): float
+    {
+        $taxa = 0.0;
+        foreach (($pay['fee_details'] ?? []) as $f) {
+            if (($f['fee_payer'] ?? 'collector') === 'collector') {
+                $taxa += (float) ($f['amount'] ?? 0);
+            }
+        }
+        if ($taxa <= 0 && isset($pay['transaction_details']['net_received_amount'], $pay['transaction_amount'])) {
+            $taxa = (float) $pay['transaction_amount'] - (float) $pay['transaction_details']['net_received_amount'];
+        }
+
+        return max(0.0, round($taxa, 2));
+    }
+
+    /**
      * Cria (ou reaproveita) um Pix pela API de pagamentos: QR Code exibido na própria página do site.
      */
     public function criarPix(int $agendamentoId, ?string $payerEmail, string $descricao): array
@@ -326,6 +344,9 @@ class MercadoPagoGateway implements PaymentGatewayInterface
 
         if (in_array($local, ['autorizado', 'capturado'], true) && empty($pag['autorizado_em'])) {
             $update['autorizado_em'] = date('Y-m-d H:i:s');
+        }
+        if (in_array($local, ['autorizado', 'capturado'], true)) {
+            $update['taxa_gateway'] = self::taxaDoPagamento($pay);
         }
 
         // Só grava se ninguém mudou o status enquanto consultávamos o MP (webhook x tela ao mesmo tempo)

@@ -6,25 +6,27 @@
   <div class="page-title-row">
     <div class="t">
       <h2>Ganhos</h2>
-      <p>Valores liberados após confirmação do cliente (captura no gateway)</p>
+      <p>O valor só conta como recebido depois que a plataforma registra o repasse para você.</p>
     </div>
   </div>
-
   <div class="stats">
     <div class="stat" style="--accent:var(--imbel-emerald);--accent-bg:#ecfdf5">
       <div class="num"><?= $fmt($resumo['total_recebido'] ?? 0) ?></div>
-      <div class="lbl">Total líquido recebido</div>
+      <div class="lbl">Recebido (repasses feitos)</div>
+    </div>
+    <div class="stat" style="--accent:var(--amber);--accent-bg:var(--amber-bg)">
+      <div class="num"><?= $fmt($resumo['a_receber'] ?? 0) ?></div>
+      <div class="lbl">A receber (aguardando repasse)</div>
+    </div>
+    <div class="stat" style="--accent:var(--imbel-navy);--accent-bg:#e8eef5">
+      <div class="num"><?= $fmt($resumo['em_andamento'] ?? 0) ?></div>
+      <div class="lbl">Serviços pagos em andamento</div>
     </div>
     <div class="stat" style="--accent:var(--imbel-gold);--accent-bg:#fbf1dc">
       <div class="num"><?= $fmt($resumo['total_comissao'] ?? 0) ?></div>
-      <div class="lbl">Comissão retida pelo app</div>
-    </div>
-    <div class="stat" style="--accent:var(--imbel-navy);--accent-bg:#e8eef5">
-      <div class="num"><?= (int) ($resumo['qtd'] ?? 0) ?></div>
-      <div class="lbl">Pagamentos capturados</div>
+      <div class="lbl">Comissão da plataforma</div>
     </div>
   </div>
-
   <div class="panel">
     <div class="tbl-wrap">
       <table>
@@ -50,7 +52,18 @@
               <td class="money"><?= $fmt($p['valor_bruto']) ?></td>
               <td class="money"><?= $fmt($p['valor_comissao']) ?></td>
               <td class="money"><?= $fmt($p['valor_liquido_prestador']) ?></td>
-              <td><span class="tag <?= $p['status'] === 'capturado' ? 'green' : 'gold' ?>"><?= esc($p['status']) ?></span></td>
+              <td>
+                <?php if (($p['payout_status'] ?? '') === 'pago'): ?>
+                  <span class="tag green">recebido</span>
+                  <?php if (! empty($p['payout_em'])): ?><small style="display:block;color:var(--ink-500)"><?= esc(date('d/m/Y', strtotime((string) $p['payout_em']))) ?></small><?php endif; ?>
+                <?php elseif ($p['status'] === 'capturado'): ?>
+                  <span class="tag amber">a receber</span>
+                <?php elseif ($p['status'] === 'autorizado'): ?>
+                  <span class="tag blue">serviço em andamento</span>
+                <?php else: ?>
+                  <span class="tag"><?= esc($p['status'] === 'pendente' ? 'aguardando pagamento do cliente' : $p['status']) ?></span>
+                <?php endif; ?>
+              </td>
             </tr>
           <?php endforeach; ?>
           <?php if (empty($lista)): ?>
