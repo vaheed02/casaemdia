@@ -73,8 +73,8 @@ $c = $contagens ?? [];
         <div class="lbl">Total recebido</div>
       </div>
       <div class="stat" style="--accent:var(--imbel-navy);--accent-bg:#e8eef5">
-        <div class="num"><?= (int) (($ganhos ?? [])['qtd'] ?? 0) ?></div>
-        <div class="lbl">Pagamentos capturados</div>
+        <div class="num"><?= $fmt(($ganhos ?? [])['a_receber'] ?? 0) ?></div>
+        <div class="lbl">A receber (aguardando repasse)</div>
       </div>
     <?php else: ?>
       <div class="stat" style="--accent:var(--imbel-navy);--accent-bg:#e8eef5">
@@ -82,16 +82,16 @@ $c = $contagens ?? [];
         <div class="lbl">Usuários</div>
       </div>
       <div class="stat" style="--accent:var(--imbel-emerald);--accent-bg:#ecfdf5">
-        <div class="num"><?= $fmt(($totais ?? [])['comissao'] ?? 0) ?></div>
-        <div class="lbl">Comissão da plataforma</div>
+        <div class="num"><?= $fmt(($totais ?? [])['comissao_creditada'] ?? 0) ?></div>
+        <div class="lbl">Comissão creditada</div>
       </div>
       <div class="stat" style="--accent:var(--teal);--accent-bg:var(--teal-bg)">
-        <div class="num"><?= $fmt(($totais ?? [])['liquido'] ?? 0) ?></div>
-        <div class="lbl">Pago a prestadores</div>
+        <div class="num"><?= $fmt(($totais ?? [])['repassado'] ?? 0) ?></div>
+        <div class="lbl">Repassado a prestadores</div>
       </div>
       <div class="stat" style="--accent:var(--imbel-gold);--accent-bg:#fbf1dc">
-        <div class="num"><?= (int) (($totais ?? [])['qtd'] ?? 0) ?></div>
-        <div class="lbl">Transações capturadas</div>
+        <div class="num"><?= $fmt(($totais ?? [])['a_repassar'] ?? 0) ?></div>
+        <div class="lbl">A repassar (<?= (int) (($totais ?? [])['qtd_a_repassar'] ?? 0) ?>)</div>
       </div>
     <?php endif; ?>
   </div>

@@ -45,7 +45,7 @@ class Menu extends BaseConfig
             'items' => [
                 ['page' => 'admin-usuarios', 'label' => 'Usuários', 'icon' => 'i-users', 'url' => 'admin/usuarios', 'roles' => ['admin']],
                 ['page' => 'admin-pagamentos', 'label' => 'Pagamentos & repasses', 'icon' => 'i-money', 'url' => 'admin/pagamentos', 'roles' => ['admin']],
-                ['page' => 'admin-comissao', 'label' => 'Comissões MP', 'icon' => 'i-cog', 'url' => 'admin/comissoes', 'roles' => ['admin']],
+                ['page' => 'admin-comissao', 'label' => 'Comissões e financeiro', 'icon' => 'i-money', 'url' => 'admin/comissoes', 'roles' => ['admin']],
             ],
         ],
         [

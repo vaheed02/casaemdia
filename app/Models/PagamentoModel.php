@@ -16,7 +16,7 @@ class PagamentoModel extends Model
         'autorizado_em', 'capturado_em',
         'mp_preference_id', 'mp_payment_id', 'mp_status', 'checkout_url',
         'payout_status', 'payout_ref', 'payout_em', 'payout_nota', 'meta_json',
-        'comissao_creditada_em', 'repasse_admin_id',
+        'comissao_creditada_em', 'repasse_admin_id', 'taxa_gateway',
     ];
 
     public function doAgendamento(int $agendamentoId): ?array
@@ -41,30 +41,92 @@ class PagamentoModel extends Model
         return $builder->get()->getResultArray();
     }
 
-    public function totaisPlataforma(): array
+    /** Data contábil do pagamento (quando o cliente pagou). */
+    private const DATA_PAG = 'COALESCE(pg.autorizado_em, pg.created_at)';
+
+    /**
+     * Totais financeiros da plataforma, no período opcional [ini, fim] (datas Y-m-d).
+     * Todos os cartões do admin usam este cálculo, para os números baterem entre as telas.
+     */
+    public function totaisPlataforma(?string $ini = null, ?string $fim = null): array
     {
-        $row = $this->db->table('pagamentos')
-            ->select('COALESCE(SUM(valor_bruto),0) AS bruto,
-                      COALESCE(SUM(valor_comissao),0) AS comissao,
-                      COALESCE(SUM(valor_liquido_prestador),0) AS liquido,
-                      COUNT(*) AS qtd')
-            ->where('status', 'capturado')
-            ->get()
-            ->getRowArray();
+        $b = $this->db->table('pagamentos pg')->select("
+            COALESCE(SUM(CASE WHEN pg.status IN ('autorizado','capturado') THEN pg.valor_bruto END),0)              AS recebido,
+            COALESCE(SUM(CASE WHEN pg.status IN ('autorizado','capturado') THEN pg.taxa_gateway END),0)             AS taxas,
+            COALESCE(SUM(CASE WHEN pg.status IN ('autorizado','capturado') THEN 1 ELSE 0 END),0)                    AS qtd,
+            COALESCE(SUM(CASE WHEN pg.status = 'autorizado' THEN pg.valor_bruto END),0)                             AS retido_aguardando_servico,
+            COALESCE(SUM(CASE WHEN pg.status = 'autorizado' THEN pg.valor_liquido_prestador END),0)                 AS liquido_em_andamento,
+            COALESCE(SUM(CASE WHEN pg.status = 'autorizado' THEN pg.valor_comissao END),0)                          AS comissao_em_andamento,
+            COALESCE(SUM(CASE WHEN pg.status = 'capturado' AND pg.payout_status <> 'pago' THEN pg.valor_liquido_prestador END),0) AS a_repassar,
+            COALESCE(SUM(CASE WHEN pg.status = 'capturado' AND pg.payout_status <> 'pago' THEN pg.valor_comissao END),0)          AS comissao_a_creditar,
+            COALESCE(SUM(CASE WHEN pg.status = 'capturado' AND pg.payout_status <> 'pago' THEN 1 ELSE 0 END),0)                   AS qtd_a_repassar,
+            COALESCE(SUM(CASE WHEN pg.payout_status = 'pago' THEN pg.valor_liquido_prestador END),0)                AS repassado,
+            COALESCE(SUM(CASE WHEN pg.payout_status = 'pago' THEN pg.valor_comissao END),0)                         AS comissao_creditada,
+            COALESCE(SUM(CASE WHEN pg.payout_status = 'pago' THEN pg.taxa_gateway END),0)                           AS taxas_creditadas,
+            COALESCE(SUM(CASE WHEN pg.payout_status = 'pago' THEN 1 ELSE 0 END),0)                                  AS qtd_repassado
+        ");
+        $this->filtrarPeriodo($b, $ini, $fim);
+        $t = array_map('floatval', $b->get()->getRowArray() ?: []);
 
-        $repasses = $this->db->table('pagamentos')
-            ->select("COALESCE(SUM(CASE WHEN payout_status='pendente' THEN valor_liquido_prestador ELSE 0 END),0) AS a_repassar,
-                      COALESCE(SUM(CASE WHEN payout_status='pago' THEN valor_liquido_prestador ELSE 0 END),0) AS repassado,
-                      COALESCE(SUM(CASE WHEN status='autorizado' THEN valor_bruto ELSE 0 END),0) AS retido_aguardando_servico,
-                      COALESCE(SUM(CASE WHEN status='capturado' AND payout_status='pago' THEN valor_comissao ELSE 0 END),0) AS comissao_creditada,
-                      COALESCE(SUM(CASE WHEN status='capturado' AND payout_status<>'pago' THEN valor_comissao ELSE 0 END),0) AS comissao_a_creditar")
-            ->get()
-            ->getRowArray();
+        // Lucro da plataforma = comissões creditadas − taxas do Mercado Pago desses pagamentos
+        $t['lucro_liquido'] = round($t['comissao_creditada'] - $t['taxas_creditadas'], 2);
+        // O que deve estar na conta Mercado Pago (dinheiro recebido que ainda não saiu)
+        $t['saldo_esperado_mp'] = round($t['recebido'] - $t['taxas'] - $t['repassado'], 2);
+        $t['saldo_prestadores'] = round($t['a_repassar'] + $t['liquido_em_andamento'], 2);
+        $t['saldo_plataforma']  = round($t['saldo_esperado_mp'] - $t['saldo_prestadores'], 2);
 
-        return array_merge(
-            $row ?: ['bruto' => 0, 'comissao' => 0, 'liquido' => 0, 'qtd' => 0],
-            $repasses ?: ['a_repassar' => 0, 'repassado' => 0, 'retido_aguardando_servico' => 0, 'comissao_creditada' => 0, 'comissao_a_creditar' => 0]
-        );
+        // Chaves antigas usadas por outras telas
+        $t['bruto']    = $t['recebido'];
+        $t['comissao'] = $t['comissao_creditada'];
+        $t['liquido']  = $t['repassado'];
+
+        return $t;
+    }
+
+    /** Pagamentos recebidos no período, com situação financeira. */
+    public function extrato(?string $ini = null, ?string $fim = null): array
+    {
+        $b = $this->db->table('pagamentos pg')
+            ->select('pg.*, ' . self::DATA_PAG . ' AS data_pagamento, a.tipo_servico, a.data_servico, a.status AS agendamento_status,
+                      c.nome AS cliente_nome, p.nome AS prestador_nome')
+            ->join('agendamentos a', 'a.id = pg.agendamento_id')
+            ->join('usuarios c', 'c.id = a.cliente_id')
+            ->join('usuarios p', 'p.id = a.prestador_id')
+            ->whereIn('pg.status', ['autorizado', 'capturado'])
+            ->orderBy('data_pagamento', 'DESC');
+        $this->filtrarPeriodo($b, $ini, $fim);
+
+        return $b->get()->getResultArray();
+    }
+
+    /** Resumo por prestador no período: quanto já foi repassado e quanto falta. */
+    public function porPrestador(?string $ini = null, ?string $fim = null): array
+    {
+        $b = $this->db->table('pagamentos pg')
+            ->select("p.id, p.nome AS prestador_nome, pf.mp_email, COUNT(*) AS qtd,
+                      COALESCE(SUM(CASE WHEN pg.payout_status = 'pago' THEN pg.valor_liquido_prestador END),0) AS repassado,
+                      COALESCE(SUM(CASE WHEN pg.status = 'capturado' AND pg.payout_status <> 'pago' THEN pg.valor_liquido_prestador END),0) AS a_repassar,
+                      COALESCE(SUM(CASE WHEN pg.status = 'autorizado' THEN pg.valor_liquido_prestador END),0) AS em_andamento,
+                      COALESCE(SUM(pg.valor_comissao),0) AS comissao")
+            ->join('agendamentos a', 'a.id = pg.agendamento_id')
+            ->join('usuarios p', 'p.id = a.prestador_id')
+            ->join('perfis_prestador pf', 'pf.usuario_id = p.id', 'left')
+            ->whereIn('pg.status', ['autorizado', 'capturado'])
+            ->groupBy('p.id, p.nome, pf.mp_email')
+            ->orderBy('a_repassar', 'DESC');
+        $this->filtrarPeriodo($b, $ini, $fim);
+
+        return $b->get()->getResultArray();
+    }
+
+    private function filtrarPeriodo($builder, ?string $ini, ?string $fim): void
+    {
+        if ($ini !== null) {
+            $builder->where(self::DATA_PAG . ' >=', $ini . ' 00:00:00', false);
+        }
+        if ($fim !== null) {
+            $builder->where(self::DATA_PAG . ' <=', $fim . ' 23:59:59', false);
+        }
     }
 
     public function aRepassar(): array
@@ -76,7 +138,7 @@ class PagamentoModel extends Model
             ->join('usuarios p', 'p.id = a.prestador_id')
             ->join('perfis_prestador pf', 'pf.usuario_id = a.prestador_id', 'left')
             ->where('pg.status', 'capturado')
-            ->where('pg.payout_status', 'pendente')
+            ->where('pg.payout_status !=', 'pago')
             ->orderBy('pg.capturado_em', 'ASC')
             ->get()
             ->getResultArray();
@@ -101,18 +163,22 @@ class PagamentoModel extends Model
             ->getResultArray();
     }
 
+    /**
+     * Ganhos do prestador: só conta como recebido depois que o admin registra o repasse.
+     */
     public function ganhosPrestador(int $prestadorId): array
     {
         $row = $this->db->table('pagamentos pg')
-            ->select('COALESCE(SUM(pg.valor_liquido_prestador),0) AS total_recebido,
-                      COALESCE(SUM(pg.valor_comissao),0) AS total_comissao,
-                      COUNT(*) AS qtd')
+            ->select("COALESCE(SUM(CASE WHEN pg.payout_status = 'pago' THEN pg.valor_liquido_prestador END),0) AS total_recebido,
+                      COALESCE(SUM(CASE WHEN pg.status = 'capturado' AND pg.payout_status <> 'pago' THEN pg.valor_liquido_prestador END),0) AS a_receber,
+                      COALESCE(SUM(CASE WHEN pg.status = 'autorizado' THEN pg.valor_liquido_prestador END),0) AS em_andamento,
+                      COALESCE(SUM(CASE WHEN pg.status IN ('autorizado','capturado') THEN pg.valor_comissao END),0) AS total_comissao,
+                      COALESCE(SUM(CASE WHEN pg.payout_status = 'pago' THEN 1 ELSE 0 END),0) AS qtd")
             ->join('agendamentos a', 'a.id = pg.agendamento_id')
             ->where('a.prestador_id', $prestadorId)
-            ->where('pg.status', 'capturado')
             ->get()
             ->getRowArray();
 
-        return $row ?: ['total_recebido' => 0, 'total_comissao' => 0, 'qtd' => 0];
+        return array_map('floatval', $row ?: ['total_recebido' => 0, 'a_receber' => 0, 'em_andamento' => 0, 'total_comissao' => 0, 'qtd' => 0]);
     }
 }

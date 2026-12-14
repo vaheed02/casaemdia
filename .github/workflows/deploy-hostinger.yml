@@ -21,6 +21,10 @@ on:
         description: "Importar estrutura do banco (somente se o banco estiver vazio)"
         type: boolean
         default: false
+      diagnostico:
+        description: "Somente relatório de pagamentos (leitura, sem deploy)"
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
@@ -41,7 +45,54 @@ env:
   SITE_URL: "https://casaemdia.site"
 
 jobs:
+  diagnostico:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.diagnostico }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Relatório de pagamentos (somente leitura, sem dados pessoais)
+        env:
+          KEY: ${{ secrets.HOSTINGER_SSH_KEY }}
+          HOST: ${{ secrets.HOSTINGER_SSH_HOST }}
+          PORT: ${{ secrets.HOSTINGER_SSH_PORT }}
+          USER_SSH: ${{ secrets.HOSTINGER_SSH_USER }}
+          DIR: ${{ secrets.HOSTINGER_PATH }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh && printf '%s\n' "$KEY" > ~/.ssh/k && chmod 600 ~/.ssh/k
+          for i in 1 2 3; do ssh-keyscan -T 20 -p "$PORT" -t ed25519 "$HOST" > ~/.ssh/known_hosts 2>/dev/null && [ -s ~/.ssh/known_hosts ] && break; sleep 10; done
+          [ "$(ssh-keygen -lf ~/.ssh/known_hosts | awk '{print $2}')" = "SHA256:jhX+M+t3w1zcjUU7xHj5vPCpl/w+zuUmyeSCBzb/Z/Y" ]
+          ssh -i ~/.ssh/k -p "$PORT" -o BatchMode=yes "$USER_SSH@$HOST" "DIR='$DIR' bash -s" <<'REMOTO'
+          set -eu
+          cd ~/"$DIR"
+          val() { grep -E "^database\.default\.$1[[:space:]]*=" .env | head -1 | cut -d= -f2- | sed -E "s/^[[:space:]]*//; s/[[:space:]]*$//; s/^'(.*)'$/\1/"; }
+          CNF=$(mktemp); chmod 600 "$CNF"; trap 'rm -f "$CNF"' EXIT
+          printf '[client]\nhost=%s\nuser=%s\npassword=%s\n' "$(val hostname)" "$(val username)" "$(val password)" > "$CNF"
+          q() { mysql --defaults-extra-file="$CNF" -t -e "$1" "$(val database)"; }
+          echo "== Pagamentos (sem nomes/e-mails) =="
+          q "SELECT pg.id pag, pg.agendamento_id ag, a.status ag_status, pg.status pg_status, pg.payout_status payout,
+                    pg.valor_bruto bruto, pg.valor_comissao comissao, pg.valor_liquido_prestador liquido,
+                    a.valor_total ag_total, a.comissao_valor ag_comissao, a.valor_prestador ag_liquido,
+                    pg.comissao_creditada_em IS NOT NULL creditada, pg.repasse_admin_id = a.prestador_id repasse_pelo_proprio,
+                    (SELECT role FROM usuarios u WHERE u.id = a.prestador_id) prestador_role,
+                    a.cliente_id = a.prestador_id mesmo_cliente,
+                    DATE_FORMAT(pg.payout_em,'%d/%m %H:%i') payout_em
+             FROM pagamentos pg JOIN agendamentos a ON a.id = pg.agendamento_id ORDER BY pg.id"
+          echo "== Totais =="
+          q "SELECT status, payout_status, COUNT(*) qtd, SUM(valor_bruto) bruto, SUM(valor_comissao) comissao, SUM(valor_liquido_prestador) liquido FROM pagamentos GROUP BY status, payout_status"
+          echo "== Migrations recentes =="
+          q "SELECT version, class FROM migrations ORDER BY id DESC LIMIT 3"
+          echo "== Colunas de pagamentos =="
+          q "SHOW COLUMNS FROM pagamentos LIKE 'comissao%'"
+          q "SHOW COLUMNS FROM pagamentos LIKE 'repasse%'"
+          echo "== Versão do código no servidor =="
+          grep -c "comissao_creditada_em" app/Controllers/AdminController.php || true
+          grep -c "repasse-card" app/Views/pages/admin/pagamentos.php || true
+          REMOTO
+          rm -f ~/.ssh/k
+
   deploy:
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.diagnostico) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
 

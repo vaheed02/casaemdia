@@ -951,3 +951,14 @@ tr.search-row th{background:var(--surface);padding:7px 18px;border-bottom:1px so
 .repasse-pct{font-size:12.5px;color:var(--ink-500)}
 .repasse-pct.erro{color:#b42318;font-weight:600}
 @media (max-width:760px){.repasse-campos{grid-template-columns:1fr 1fr}.repasse-bruto{text-align:left}}
+
+/* Comissões e financeiro */
+.fin-filtro{gap:8px;align-items:center}
+.fin-filtro select{min-width:150px}
+.fin-secao{font-size:14px;margin:4px 0 10px;color:var(--ink-700)}
+.fin-conf{width:100%;max-width:640px;border-collapse:collapse}
+.fin-conf td{padding:7px 0;border-bottom:1px solid var(--border)}
+.fin-conf td.money{text-align:right;white-space:nowrap}
+.fin-conf td.neg{color:var(--red)}
+.fin-conf .fin-total td{font-weight:700;font-size:15px;border-top:2px solid var(--border-strong)}
+.fin-conf .fin-sub td{font-size:12.5px;color:var(--ink-500);padding-left:12px}

@@ -40,18 +40,71 @@ class AdminController extends BaseController
         ]);
     }
 
-    public function comissoes(): string
+    /**
+     * Controle financeiro das comissões: período (mês), totais, conferência com a conta MP,
+     * resumo por prestador, extrato e exportação CSV.
+     */
+    public function comissoes(): mixed
     {
         $this->exigeRole('admin');
         $cfg = model(ConfiguracaoModel::class);
+        $pg  = model(PagamentoModel::class);
+
+        $mes = (string) $this->request->getGet('mes');
+        if ($mes === '') {
+            $mes = date('Y-m');
+        }
+        $ini = $fim = null;
+        if ($mes !== 'todos') {
+            if (! preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $mes)) {
+                $mes = date('Y-m');
+            }
+            $ini = $mes . '-01';
+            $fim = date('Y-m-t', strtotime($ini));
+        }
+
+        $extrato = $pg->extrato($ini, $fim);
+
+        if ($this->request->getGet('formato') === 'csv') {
+            return $this->extratoCsv($extrato, $mes);
+        }
 
         return $this->renderPage('pages/admin/comissoes', [
-            'title'      => 'Comissões da plataforma',
+            'title'      => 'Comissões e financeiro',
             'activePage' => 'admin-comissao',
-            'totais'     => model(PagamentoModel::class)->totaisPlataforma(),
-            'lista'      => model(PagamentoModel::class)->listarComDetalhes('capturado'),
+            'mes'        => $mes,
+            'totais'     => $pg->totaisPlataforma($ini, $fim),
+            'geral'      => $pg->totaisPlataforma(),
+            'prestadores'=> $pg->porPrestador($ini, $fim),
+            'lista'      => $extrato,
             'pct'        => $cfg->comissaoPercentual(),
         ]);
+    }
+
+    private function extratoCsv(array $linhas, string $mes): \CodeIgniter\HTTP\ResponseInterface
+    {
+        $n   = static fn ($v) => number_format((float) $v, 2, ',', '');
+        $out = fopen('php://temp', 'r+');
+        fwrite($out, "\xEF\xBB\xBF"); // BOM para o Excel abrir acentos
+        fputcsv($out, ['Data pagamento', 'Agendamento', 'Cliente', 'Prestador', 'Valor pago', 'Taxa Mercado Pago',
+            'Comissão plataforma', 'Líquido prestador', 'Situação', 'Repasse em', 'Ref. repasse'], ';');
+        foreach ($linhas as $l) {
+            $sit = ($l['payout_status'] ?? '') === 'pago' ? 'Repassado / comissão creditada'
+                : (($l['status'] ?? '') === 'capturado' ? 'Aguardando repasse' : 'Serviço em andamento');
+            fputcsv($out, [
+                date('d/m/Y H:i', strtotime((string) $l['data_pagamento'])), $l['agendamento_id'], $l['cliente_nome'], $l['prestador_nome'],
+                $n($l['valor_bruto']), $n($l['taxa_gateway'] ?? 0), $n($l['valor_comissao']), $n($l['valor_liquido_prestador']), $sit,
+                ! empty($l['payout_em']) ? date('d/m/Y H:i', strtotime((string) $l['payout_em'])) : '', $l['payout_ref'] ?? '',
+            ], ';');
+        }
+        rewind($out);
+        $csv = stream_get_contents($out);
+        fclose($out);
+
+        return $this->response
+            ->setHeader('Content-Type', 'text/csv; charset=UTF-8')
+            ->setHeader('Content-Disposition', 'attachment; filename="extrato-casaemdia-' . $mes . '.csv"')
+            ->setBody($csv);
     }
 
     public function salvarComissao(): mixed
