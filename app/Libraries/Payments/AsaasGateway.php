@@ -325,7 +325,7 @@ class AsaasGateway implements PaymentGatewayInterface
 
         $meta = json_decode((string) ($pag['meta_json'] ?? ''), true) ?: [];
         $meta['ultima_cobranca'] = array_intersect_key($cob, array_flip([
-            'id', 'status', 'billingType', 'value', 'netValue', 'paymentDate', 'clientPaymentDate', 'confirmedDate', 'invoiceUrl', 'deleted',
+            'id', 'status', 'billingType', 'value', 'netValue', 'paymentDate', 'clientPaymentDate', 'confirmedDate', 'creditDate', 'estimatedCreditDate', 'invoiceUrl', 'deleted',
         ]));
 
         // Cobrança removida no Asaas antes de pagar: o agendamento volta a aguardar pagamento
@@ -452,6 +452,21 @@ class AsaasGateway implements PaymentGatewayInterface
     /**
      * Registro manual (sem transferência pelo sistema), igual aos outros meios.
      */
+    /**
+     * Data (Y-m-d) em que o Asaas libera o dinheiro de um pagamento aprovado e ainda não recebido.
+     * Null quando já está liberado ou quando não há previsão.
+     */
+    public static function dataLiberacao(array $pag): ?string
+    {
+        if (($pag['gateway'] ?? '') !== 'asaas' || ($pag['mp_status'] ?? '') !== 'CONFIRMED') {
+            return null;
+        }
+        $cob  = (json_decode((string) ($pag['meta_json'] ?? ''), true) ?: [])['ultima_cobranca'] ?? [];
+        $data = (string) ($cob['creditDate'] ?? $cob['estimatedCreditDate'] ?? '');
+
+        return preg_match('/^\d{4}-\d{2}-\d{2}$/', $data) === 1 ? $data : null;
+    }
+
     public function registrarRepasse(int $pagamentoId, array $extra = []): ?array
     {
         $pag = $this->pagamentos->find($pagamentoId);
@@ -489,6 +504,18 @@ class AsaasGateway implements PaymentGatewayInterface
         $valor = round($valor, 2);
         if ($valor <= 0) {
             throw new RuntimeException('Valor do repasse precisa ser maior que zero.');
+        }
+
+        // Cartão: o Asaas aprova na hora, mas só libera o dinheiro semanas depois. Antes disso, o Pix
+        // sairia do saldo de outras pessoas. Consulta agora, porque o aviso de liberação pode não ter chegado.
+        $pag = $this->pagamentos->find($pagamentoId);
+        if ($pag !== null && ($pag['mp_status'] ?? '') === 'CONFIRMED') {
+            $pag = $this->sincronizarPagamento((int) $pag['agendamento_id']) ?? $pag;
+            if (($pag['mp_status'] ?? '') === 'CONFIRMED') {
+                $data = self::dataLiberacao($pag);
+                throw new RuntimeException('O Asaas ainda não liberou o dinheiro deste pagamento. '
+                    . ($data !== null ? 'Previsão: ' . date('d/m/Y', strtotime($data)) . '.' : 'Tente de novo mais tarde.'));
+            }
         }
 
         // Trava: só um envio por pagamento (evita Pix em dobro com clique duplo)

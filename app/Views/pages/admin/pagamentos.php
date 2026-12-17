@@ -141,6 +141,10 @@ $tagPag = static function (string $s): string {
           </div>
         </form>
         <?php continue; endif; ?>
+        <?php
+          $libera     = \App\Libraries\Payments\AsaasGateway::dataLiberacao($p);
+          $aguardando = $libera !== null && $libera > date('Y-m-d');
+        ?>
         <form method="post" action="<?= base_url('admin/pagamentos/' . $p['id'] . '/repassar') ?>" class="repasse-card" data-bruto="<?= esc(number_format((float) $p['valor_bruto'], 2, '.', '')) ?>"
           onsubmit="return confirm(<?= esc(json_encode($asaas
             ? 'Enviar o líquido por Pix para a chave do prestador pelo Asaas? O dinheiro sai da conta Asaas da plataforma.'
@@ -165,6 +169,9 @@ $tagPag = static function (string $s): string {
           <?php if (($p['payout_status'] ?? '') === 'falhou'): ?>
             <div class="pix-repasse sem"><?= esc($p['payout_nota'] ?: 'O último Pix falhou.') ?> Veja o motivo antes de enviar de novo.</div>
           <?php endif; ?>
+          <?php if ($aguardando): ?>
+            <div class="pix-repasse sem">Pago com cartão. O Asaas libera o dinheiro em <b><?= esc(date('d/m/Y', strtotime($libera))) ?></b>; até lá o Pix fica bloqueado.</div>
+          <?php endif; ?>
           <div class="repasse-campos">
             <label>Líquido p/ prestador (R$)
               <input class="input money" name="liquido" inputmode="decimal" required data-campo="liquido"
@@ -185,7 +192,7 @@ $tagPag = static function (string $s): string {
           </div>
           <div class="repasse-rodape">
             <span class="repasse-pct" data-pct></span>
-            <button class="btn btn-green" type="submit"<?= $asaas && empty($p['pix_chave']) ? ' disabled' : '' ?>><?= $asaas ? 'Enviar Pix e marcar repassado' : 'Marcar repassado' ?></button>
+            <button class="btn btn-green" type="submit"<?= $asaas && (empty($p['pix_chave']) || $aguardando) ? ' disabled' : '' ?>><?= $asaas ? 'Enviar Pix e marcar repassado' : 'Marcar repassado' ?></button>
           </div>
         </form>
       <?php endforeach; ?>
