@@ -21,6 +21,7 @@ $routes->get('logout', 'AuthController::logout');
 $routes->post('webhooks/mercadopago', 'WebhookController::mercadopago');
 $routes->get('webhooks/mercadopago', 'WebhookController::mercadopago');
 $routes->post('webhooks/asaas', 'WebhookController::asaas');
+$routes->post('webhooks/asaas/saque', 'WebhookController::asaasSaque');
 
 // Retorno do checkout (cliente autenticado ou não — preferir logado)
 $routes->get('pagamentos/retorno', 'PaymentController::retorno');
