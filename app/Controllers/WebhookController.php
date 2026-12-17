@@ -137,4 +137,33 @@ class WebhookController extends BaseController
 
         return $this->response->setStatusCode(200)->setJSON(['ok' => true]);
     }
+
+    /**
+     * Validação de saque do Asaas (Integrações > Mecanismos de segurança): responde se um Pix
+     * pedido pela API pode sair. Na dúvida recusa: sem token configurado, nada é aprovado.
+     */
+    public function asaasSaque(): ResponseInterface
+    {
+        $token = (string) config(\Config\Asaas::class)->webhookToken;
+        if ($token === '' || ! hash_equals($token, (string) $this->request->getHeaderLine('asaas-access-token'))) {
+            return $this->response->setStatusCode(401)
+                ->setJSON(['status' => 'REFUSED', 'refuseReason' => 'Token inválido.']);
+        }
+
+        try {
+            $payload = json_decode((string) $this->request->getBody(), true);
+            $motivo  = (new \App\Libraries\Payments\AsaasGateway())->motivoParaRecusarSaque(is_array($payload) ? $payload : []);
+        } catch (\Throwable $e) {
+            log_message('error', 'Asaas saque: {msg}', ['msg' => $e->getMessage()]);
+            $motivo = 'Não foi possível validar o repasse.';
+        }
+
+        if ($motivo !== null) {
+            log_message('warning', 'Asaas saque recusado: {motivo}', ['motivo' => $motivo]);
+
+            return $this->response->setJSON(['status' => 'REFUSED', 'refuseReason' => $motivo]);
+        }
+
+        return $this->response->setJSON(['status' => 'APPROVED']);
+    }
 }

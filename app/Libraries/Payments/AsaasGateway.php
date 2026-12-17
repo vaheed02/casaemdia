@@ -205,14 +205,15 @@ class AsaasGateway implements PaymentGatewayInterface
         }
 
         try {
-            $cob = $this->client->post('/payments', $body);
+            $cob = $this->postarCobranca($body);
         } catch (AsaasException $e) {
-            if (! isset($body['callback'])) {
+            if ($e->codigoAsaas !== 'invalid_customer') {
                 throw $e;
             }
-            // O Asaas só aceita successUrl do domínio cadastrado na conta: tenta sem o retorno automático
-            unset($body['callback']);
-            $cob = $this->client->post('/payments', $body);
+            // Cadastro é de outra conta Asaas (a conta foi trocada) ou foi removido: cadastra de novo
+            model(UsuarioModel::class)->update($clienteId, ['asaas_customer_id' => null]);
+            $body['customer'] = $this->garantirCliente($clienteId, $cpfCnpj);
+            $cob = $this->postarCobranca($body);
         }
 
         unset($meta['pix']);
@@ -225,6 +226,21 @@ class AsaasGateway implements PaymentGatewayInterface
         ]);
 
         return $this->pagamentos->find($pag['id']);
+    }
+
+    private function postarCobranca(array $body): array
+    {
+        try {
+            return $this->client->post('/payments', $body);
+        } catch (AsaasException $e) {
+            if (! isset($body['callback']) || $e->codigoAsaas === 'invalid_customer') {
+                throw $e;
+            }
+            // O Asaas só aceita successUrl do domínio cadastrado na conta: tenta sem o retorno automático
+            unset($body['callback']);
+
+            return $this->client->post('/payments', $body);
+        }
     }
 
     /**
@@ -508,6 +524,32 @@ class AsaasGateway implements PaymentGatewayInterface
         ]);
 
         return $this->aplicarTransferencia($pagamentoId, $tr);
+    }
+
+    /**
+     * Validação de saque: o Asaas pergunta se a transferência pedida pela API pode sair.
+     * Só vale a que o admin enviou pela fila de repasses, com o mesmo id e o mesmo valor.
+     * Retorna o motivo da recusa, ou null quando pode sair.
+     */
+    public function motivoParaRecusarSaque(array $payload): ?string
+    {
+        $tr = $payload['transfer'] ?? null;
+        if (($payload['type'] ?? '') !== 'TRANSFER' || ! is_array($tr) || ! is_string($tr['id'] ?? null) || $tr['id'] === '') {
+            return 'Operação não reconhecida pelo Casa em Dia.';
+        }
+
+        $pag = $this->pagamentos->where('payout_ref', $tr['id'])->where('gateway', 'asaas')->first();
+        if ($pag === null) {
+            return 'Transferência não foi enviada pelo Casa em Dia.';
+        }
+        if ($pag['status'] !== 'capturado' || $pag['payout_status'] !== 'processando') {
+            return 'O repasse não está aguardando envio.';
+        }
+        if (! is_numeric($tr['value'] ?? null) || abs((float) $tr['value'] - (float) $pag['valor_liquido_prestador']) > 0.009) {
+            return 'Valor diferente do repasse registrado.';
+        }
+
+        return null;
     }
 
     /**

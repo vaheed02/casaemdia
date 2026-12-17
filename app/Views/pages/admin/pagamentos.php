@@ -163,7 +163,7 @@ $tagPag = static function (string $s): string {
             <div class="pix-repasse sem">O prestador ainda não cadastrou a chave Pix no perfil.</div>
           <?php endif; ?>
           <?php if (($p['payout_status'] ?? '') === 'falhou'): ?>
-            <div class="pix-repasse sem"><?= esc($p['payout_nota'] ?: 'O último Pix falhou.') ?> Confira a chave e tente de novo.</div>
+            <div class="pix-repasse sem"><?= esc($p['payout_nota'] ?: 'O último Pix falhou.') ?> Veja o motivo antes de enviar de novo.</div>
           <?php endif; ?>
           <div class="repasse-campos">
             <label>Líquido p/ prestador (R$)
