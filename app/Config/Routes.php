@@ -129,4 +129,5 @@ $routes->group('', ['filter' => 'auth'], static function ($routes) {
     $routes->post('admin/pagamentos/(:num)/repasse-status', 'AdminController::repasseStatus/$1');
     $routes->post('admin/pagamentos/(:num)/sincronizar', 'AdminController::sincronizar/$1');
     $routes->post('admin/pagamentos/(:num)/liberar', 'AdminController::liberar/$1');
+    $routes->post('admin/pagamentos/(:num)/devolver', 'AdminController::devolver/$1');
 });

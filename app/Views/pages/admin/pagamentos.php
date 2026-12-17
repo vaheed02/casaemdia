@@ -259,7 +259,14 @@ $tagPag = static function (string $s): string {
                     <button class="btn btn-ghost" type="submit" style="height:34px;padding:0 10px;font-size:12px">Sync</button>
                   </form>
                 <?php endif; ?>
-                <?php if (in_array($p['status'], ['autorizado', 'pendente'], true) || (($p['payout_status'] ?? '') === 'nao_aplicavel' && $p['status'] === 'autorizado')): ?>
+                <?php $cancelado = in_array($p['agendamento_status'] ?? '', ['cancelado', 'rejeitado'], true); ?>
+                <?php if ($cancelado && $p['status'] === 'autorizado' && ($p['gateway'] ?? '') === 'asaas'): ?>
+                  <form method="post" action="<?= base_url('admin/pagamentos/' . $p['id'] . '/devolver') ?>" onsubmit="return confirm('Devolver o valor pago ao cliente?');">
+                    <?= csrf_field() ?>
+                    <small style="display:block;color:var(--ink-500)">Cancelado sem devolução</small>
+                    <button class="btn btn-green" type="submit" style="height:34px;padding:0 10px;font-size:12px">Devolver ao cliente</button>
+                  </form>
+                <?php elseif (! $cancelado && in_array($p['status'], ['autorizado', 'pendente'], true)): ?>
                   <form method="post" action="<?= base_url('admin/pagamentos/' . $p['id'] . '/liberar') ?>" onsubmit="return confirm('Liberar este pagamento para a fila de repasse?');">
                     <?= csrf_field() ?>
                     <button class="btn btn-green" type="submit" style="height:34px;padding:0 10px;font-size:12px">Liberar</button>
