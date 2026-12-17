@@ -41,6 +41,16 @@ class AdminController extends BaseController
                 log_message('error', 'Asaas repasses: {msg}', ['msg' => $e->getMessage()]);
             }
         }
+        // Devolução pedida: confere se o dinheiro voltou mesmo ao cliente
+        $devolvendo = model(PagamentoModel::class)->where('gateway', 'asaas')->where('status', 'estornado')
+            ->where('mp_status', 'REFUND_REQUESTED')->where('gateway_ref IS NOT NULL', null, false)->findAll(10);
+        foreach ($devolvendo as $p) {
+            try {
+                PaymentGatewayFactory::make('asaas')->sincronizarPagamento((int) $p['agendamento_id']);
+            } catch (\Throwable $e) {
+                log_message('error', 'Asaas devoluções: {msg}', ['msg' => $e->getMessage()]);
+            }
+        }
         $gatewayAtivo = PaymentGatewayFactory::driverAtivo();
 
         return $this->renderPage('pages/admin/pagamentos', [
@@ -349,6 +359,31 @@ class AdminController extends BaseController
     /**
      * Admin confirma serviço + envia para fila de repasse (quando o cliente não confirma ou o webhook falhou).
      */
+    /**
+     * Devolve ao cliente o valor de um agendamento cancelado cuja devolução não aconteceu.
+     */
+    public function devolver(int $pagamentoId): mixed
+    {
+        $this->exigeRole('admin');
+        $pag = model(PagamentoModel::class)->find($pagamentoId);
+        $ag  = $pag === null ? null : model(\App\Models\AgendamentoModel::class)->find((int) $pag['agendamento_id']);
+        if ($pag === null || $ag === null || ($pag['gateway'] ?? '') !== 'asaas' || $pag['status'] !== 'autorizado'
+            || ! in_array($ag['status'], ['cancelado', 'rejeitado'], true)) {
+            return redirect()->back()->with('error', 'Só é possível devolver pagamentos aprovados de agendamentos cancelados.');
+        }
+
+        try {
+            PaymentGatewayFactory::make('asaas')->estornar((int) $pag['agendamento_id']);
+        } catch (RuntimeException $e) {
+            return redirect()->back()->with('error', 'O Asaas não aceitou a devolução: ' . $e->getMessage());
+        }
+
+        return redirect()->to(base_url('admin/pagamentos'))->with(
+            'success',
+            'Devolução do agendamento #' . $pag['agendamento_id'] . ' pedida ao Asaas. Abra esta tela de novo em 1 minuto para conferir.'
+        );
+    }
+
     public function liberar(int $pagamentoId): mixed
     {
         $this->exigeRole('admin');

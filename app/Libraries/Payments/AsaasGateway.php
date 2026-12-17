@@ -347,6 +347,10 @@ class AsaasGateway implements PaymentGatewayInterface
         $statusAsaas = (string) ($cob['status'] ?? '');
         $local       = self::STATUS[$statusAsaas] ?? $pag['status'];
 
+        if ($pag['status'] === 'estornado' && $local === 'autorizado') {
+            return $this->conferirEstorno($pag, $meta);
+        }
+
         if ($pag['status'] === 'capturado' && $local === 'autorizado') {
             $local = 'capturado';
         }
@@ -428,7 +432,14 @@ class AsaasGateway implements PaymentGatewayInterface
         $ref = (string) ($pag['gateway_ref'] ?? '');
         if ($ref !== '') {
             if ($pag['status'] === 'autorizado') {
-                $this->client->post('/payments/' . rawurlencode($ref) . '/refund'); // devolve ao cliente
+                // Marca antes de pedir: o Asaas pergunta em segundos se este estorno pode sair
+                $this->marcarEstorno($pag, date('Y-m-d H:i:s'));
+                try {
+                    $this->client->post('/payments/' . rawurlencode($ref) . '/refund'); // devolve ao cliente
+                } catch (\Throwable $e) {
+                    $this->marcarEstorno($pag, null);
+                    throw $e;
+                }
             } else {
                 try {
                     $this->client->delete('/payments/' . rawurlencode($ref)); // cobrança ainda não paga
@@ -553,6 +564,64 @@ class AsaasGateway implements PaymentGatewayInterface
         return $this->aplicarTransferencia($pagamentoId, $tr);
     }
 
+    private function marcarEstorno(array $pag, ?string $pedidoEm): void
+    {
+        $meta = json_decode((string) ($pag['meta_json'] ?? ''), true) ?: [];
+        unset($meta['estorno_pedido_em']);
+        if ($pedidoEm !== null) {
+            $meta['estorno_pedido_em'] = $pedidoEm;
+        }
+        $this->pagamentos->update($pag['id'], ['meta_json' => json_encode($meta, JSON_UNESCAPED_UNICODE)]);
+    }
+
+    /**
+     * Estorno pedido, mas a cobrança continua paga no Asaas: ou ainda está em andamento, ou foi
+     * recusado e o dinheiro não voltou ao cliente. Recusado, o pagamento volta a "autorizado"
+     * para o admin poder devolver de novo.
+     */
+    private function conferirEstorno(array $pag, array $meta): array
+    {
+        $lista  = $this->client->get('/payments/' . rawurlencode((string) $pag['gateway_ref']) . '/refunds');
+        $status = array_column((array) ($lista['data'] ?? []), 'status');
+        if ($status === [] || array_diff($status, ['CANCELLED']) !== []) {
+            return $pag;
+        }
+
+        unset($meta['estorno_pedido_em']);
+        $this->pagamentos->where('status', 'estornado')->update($pag['id'], [
+            'status'    => 'autorizado',
+            'mp_status' => 'REFUND_DENIED',
+            'meta_json' => json_encode($meta, JSON_UNESCAPED_UNICODE),
+        ]);
+        log_message('warning', 'Asaas: estorno do pagamento {id} não foi concluído', ['id' => $pag['id']]);
+
+        return $this->pagamentos->find($pag['id']);
+    }
+
+    /**
+     * Estorno de Pix: só vale o que o próprio site pediu, da mesma cobrança e com o valor inteiro.
+     */
+    private function motivoParaRecusarEstorno(mixed $estorno): ?string
+    {
+        if (! is_array($estorno) || ! is_string($estorno['payment'] ?? null) || $estorno['payment'] === '') {
+            return 'Estorno não reconhecido pelo Casa em Dia.';
+        }
+
+        $pag = $this->pagamentos->where('gateway_ref', $estorno['payment'])->where('gateway', 'asaas')->first();
+        if ($pag === null) {
+            return 'O estorno não é de uma cobrança do Casa em Dia.';
+        }
+        $meta = json_decode((string) ($pag['meta_json'] ?? ''), true) ?: [];
+        if (empty($meta['estorno_pedido_em']) || ! in_array($pag['status'], ['autorizado', 'estornado'], true)) {
+            return 'O Casa em Dia não pediu este estorno.';
+        }
+        if (! is_numeric($estorno['value'] ?? null) || abs((float) $estorno['value'] - (float) $pag['valor_bruto']) > 0.009) {
+            return 'Valor diferente do que o cliente pagou.';
+        }
+
+        return null;
+    }
+
     /**
      * Validação de saque: o Asaas pergunta se a transferência pedida pela API pode sair.
      * Só vale a que o admin enviou pela fila de repasses, com o mesmo id e o mesmo valor.
@@ -560,6 +629,10 @@ class AsaasGateway implements PaymentGatewayInterface
      */
     public function motivoParaRecusarSaque(array $payload): ?string
     {
+        if (($payload['type'] ?? '') === 'PIX_REFUND') {
+            return $this->motivoParaRecusarEstorno($payload['pixRefund'] ?? null);
+        }
+
         $tr = $payload['transfer'] ?? null;
         if (($payload['type'] ?? '') !== 'TRANSFER' || ! is_array($tr) || ! is_string($tr['id'] ?? null) || $tr['id'] === '') {
             return 'Operação não reconhecida pelo Casa em Dia.';
