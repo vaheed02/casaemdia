@@ -58,6 +58,7 @@
                   <?php if (! empty($p['payout_em'])): ?><small style="display:block;color:var(--ink-500)"><?= esc(date('d/m/Y', strtotime((string) $p['payout_em']))) ?></small><?php endif; ?>
                 <?php elseif ($p['status'] === 'capturado'): ?>
                   <span class="tag amber">a receber</span>
+                  <?php if ($libera = \App\Libraries\Payments\AsaasGateway::dataLiberacao($p)): ?><small style="display:block;color:var(--ink-500)">cartão: a partir de <?= esc(date('d/m/Y', strtotime($libera))) ?></small><?php endif; ?>
                 <?php elseif ($p['status'] === 'autorizado'): ?>
                   <span class="tag blue">serviço em andamento</span>
                 <?php else: ?>
