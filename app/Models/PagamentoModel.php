@@ -48,9 +48,17 @@ class PagamentoModel extends Model
      * Totais financeiros da plataforma, no período opcional [ini, fim] (datas Y-m-d).
      * Todos os cartões do admin usam este cálculo, para os números baterem entre as telas.
      */
+    /**
+     * Pix do Asaas devolvido ao cliente: o valor volta inteiro, mas a taxa do recebimento não.
+     * No cartão devolvido, o Asaas não cobrou taxa.
+     */
+    private const PIX_DEVOLVIDO = "pg.gateway = 'asaas' AND pg.status = 'estornado' AND pg.mp_status = 'REFUNDED'
+        AND JSON_UNQUOTE(JSON_EXTRACT(pg.meta_json, '$.ultima_cobranca.billingType')) = 'PIX'";
+
     public function totaisPlataforma(?string $ini = null, ?string $fim = null): array
     {
         $b = $this->db->table('pagamentos pg')->select("
+            COALESCE(SUM(CASE WHEN " . self::PIX_DEVOLVIDO . " THEN pg.taxa_gateway END),0)                         AS taxas_devolvidos,
             COALESCE(SUM(CASE WHEN pg.status IN ('autorizado','capturado') THEN pg.valor_bruto END),0)              AS recebido,
             COALESCE(SUM(CASE WHEN pg.status IN ('autorizado','capturado') THEN pg.taxa_gateway END),0)             AS taxas,
             COALESCE(SUM(CASE WHEN pg.status IN ('autorizado','capturado') THEN 1 ELSE 0 END),0)                    AS qtd,
@@ -68,10 +76,10 @@ class PagamentoModel extends Model
         $this->filtrarPeriodo($b, $ini, $fim);
         $t = array_map('floatval', $b->get()->getRowArray() ?: []);
 
-        // Lucro da plataforma = comissões creditadas − taxas do Mercado Pago desses pagamentos
-        $t['lucro_liquido'] = round($t['comissao_creditada'] - $t['taxas_creditadas'], 2);
-        // O que deve estar na conta Mercado Pago (dinheiro recebido que ainda não saiu)
-        $t['saldo_esperado_mp'] = round($t['recebido'] - $t['taxas'] - $t['repassado'], 2);
+        // Lucro da plataforma = comissões creditadas − taxas desses pagamentos − taxas perdidas em devoluções
+        $t['lucro_liquido'] = round($t['comissao_creditada'] - $t['taxas_creditadas'] - $t['taxas_devolvidos'], 2);
+        // O que deve estar na conta de pagamentos (dinheiro recebido que ainda não saiu)
+        $t['saldo_esperado_mp'] = round($t['recebido'] - $t['taxas'] - $t['taxas_devolvidos'] - $t['repassado'], 2);
         $t['saldo_prestadores'] = round($t['a_repassar'] + $t['liquido_em_andamento'], 2);
         $t['saldo_plataforma']  = round($t['saldo_esperado_mp'] - $t['saldo_prestadores'], 2);
 

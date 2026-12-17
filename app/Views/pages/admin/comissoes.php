@@ -15,7 +15,7 @@ for ($i = 0; $i < 12; $i++) {
   <div class="page-title-row">
     <div class="t">
       <h2>Comissões e financeiro</h2>
-      <p>Controle do que entrou na conta Mercado Pago, do que é dos prestadores e do que é da plataforma.</p>
+      <p>Controle do que entrou na conta de pagamentos, do que é dos prestadores e do que é da plataforma.</p>
     </div>
     <form method="get" class="btn-row fin-filtro">
       <select class="input" name="mes" onchange="this.form.submit()" aria-label="Período">
@@ -44,25 +44,28 @@ for ($i = 0; $i < 12; $i++) {
     </div>
     <div class="stat" style="--accent:var(--teal);--accent-bg:var(--teal-bg)">
       <div class="num"><?= $fmt($t['lucro_liquido']) ?></div>
-      <div class="lbl">Lucro líquido (creditada − taxas MP <?= $fmt($t['taxas_creditadas']) ?>)</div>
+      <div class="lbl">Lucro líquido (creditada − taxas <?= $fmt($t['taxas_creditadas'] + $t['taxas_devolvidos']) ?>)</div>
     </div>
   </div>
 
   <div class="panel" style="margin:16px 0">
-    <div class="panel-head"><h3>Conferência com a conta Mercado Pago · <?= esc($rotuloMes) ?></h3></div>
+    <div class="panel-head"><h3>Conferência com a conta de pagamentos · <?= esc($rotuloMes) ?></h3></div>
     <div class="panel-body">
       <table class="fin-conf">
         <tr><td>Recebido dos clientes (<?= (int) $t['qtd'] ?> pagamento<?= (int) $t['qtd'] === 1 ? '' : 's' ?>)</td><td class="money">+ <?= $fmt($t['recebido']) ?></td></tr>
-        <tr><td>Taxas cobradas pelo Mercado Pago</td><td class="money neg">− <?= $fmt($t['taxas']) ?></td></tr>
+        <tr><td>Taxas dos pagamentos</td><td class="money neg">− <?= $fmt($t['taxas']) ?></td></tr>
+        <?php if ($t['taxas_devolvidos'] > 0): ?>
+        <tr><td>Taxas de Pix devolvidos ao cliente (não voltam)</td><td class="money neg">− <?= $fmt($t['taxas_devolvidos']) ?></td></tr>
+        <?php endif; ?>
         <tr><td>Repassado aos prestadores</td><td class="money neg">− <?= $fmt($t['repassado']) ?></td></tr>
-        <tr class="fin-total"><td>Deve estar na conta Mercado Pago</td><td class="money"><?= $fmt($t['saldo_esperado_mp']) ?></td></tr>
+        <tr class="fin-total"><td>Deve estar na conta de pagamentos</td><td class="money"><?= $fmt($t['saldo_esperado_mp']) ?></td></tr>
         <tr class="fin-sub"><td>↳ dos prestadores (a repassar <?= $fmt($t['a_repassar']) ?> + em andamento <?= $fmt($t['liquido_em_andamento']) ?>)</td><td class="money"><?= $fmt($t['saldo_prestadores']) ?></td></tr>
         <tr class="fin-sub"><td>↳ da plataforma (comissões − taxas)</td><td class="money"><?= $fmt($t['saldo_plataforma']) ?></td></tr>
       </table>
       <p class="hint" style="margin-top:10px">
-        O Mercado Pago recebe o valor inteiro numa conta só; a divisão entre prestador e plataforma é feita aqui.
-        Se a conta da plataforma e a do prestador forem a mesma, o extrato do Mercado Pago mostra o valor cheio:
-        use esta conferência para saber quanto do saldo é de cada um.
+        O valor inteiro entra numa conta só; a divisão entre prestador e plataforma é feita aqui.
+        Esta conferência soma os pagamentos do Asaas e do Mercado Pago. O extrato da conta mostra o valor cheio:
+        use esta tela para saber quanto do saldo é de cada um.
       </p>
     </div>
   </div>
@@ -96,7 +99,7 @@ for ($i = 0; $i < 12; $i++) {
     <div class="tbl-wrap">
       <table>
         <thead>
-          <tr><th>Data</th><th>Agend.</th><th>Prestador</th><th>Pago</th><th>Taxa MP</th><th>Comissão</th><th>Líquido prestador</th><th>Situação</th></tr>
+          <tr><th>Data</th><th>Agend.</th><th>Prestador</th><th>Pago</th><th>Taxa</th><th>Comissão</th><th>Líquido prestador</th><th>Situação</th></tr>
         </thead>
         <tbody>
           <?php foreach ($lista as $p): ?>
